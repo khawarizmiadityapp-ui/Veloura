@@ -18,10 +18,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -56,15 +56,17 @@ fun GlassPlaylistCard(
 
     Column(
         modifier = modifier
-            .scale(cardScale)
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
             .width(size)
-            .clip(RoundedCornerShape(22.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(2.dp)
+            .padding(vertical = 2.dp)
     ) {
         // Square Artwork with frosted border and Spotify Import badge
         Box(
@@ -135,27 +137,37 @@ fun GlassPlaylistCard(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Title
-        Text(
-            text = playlist.name,
-            style = GlassTypography.titleMedium,
-            color = glassConfig.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        // Text metadata with clean padding & vertical spacing (never clipped by artwork corners)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+        ) {
+            Text(
+                text = playlist.name,
+                style = GlassTypography.titleMedium,
+                color = glassConfig.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
 
-        // Subtitle / Track Count
-        val subtitle = if (playlist.description.isNotBlank() && playlist.description != playlist.name) {
-            playlist.description
-        } else {
-            "${playlist.trackCount} lagu"
+            Spacer(modifier = Modifier.height(3.dp))
+
+            val subtitle = if (playlist.description.isNotBlank() && playlist.description != playlist.name) {
+                playlist.description
+            } else {
+                "${playlist.trackCount} lagu"
+            }
+            Text(
+                text = subtitle,
+                style = GlassTypography.labelSmall.copy(
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp
+                ),
+                color = glassConfig.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Text(
-            text = subtitle,
-            style = GlassTypography.labelSmall,
-            color = glassConfig.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
