@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Icon
@@ -49,8 +51,10 @@ import com.glassroom.music.domain.repository.MusicRepository
 import com.glassroom.music.domain.repository.PlaylistRepository
 import com.glassroom.music.ui.components.*
 import com.glassroom.music.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun PlaylistDetailScreen(
@@ -96,6 +100,58 @@ fun PlaylistDetailScreen(
 
     val playlist = playlistWithTracks?.playlist
     val tracks = playlistWithTracks?.tracks ?: emptyList()
+
+    var recommendedTracks by remember(playlistId) { mutableStateOf<List<Track>>(emptyList()) }
+    var isLoadingRecommendations by remember(playlistId) { mutableStateOf(false) }
+    var recommendationRefreshKey by remember(playlistId) { mutableIntStateOf(0) }
+
+    val existingTrackIds = remember(tracks) { tracks.map { it.id }.toSet() }
+    val visibleRecommended = remember(recommendedTracks, existingTrackIds) {
+        recommendedTracks.filter { it.id !in existingTrackIds }
+    }
+
+    LaunchedEffect(playlistId, recommendationRefreshKey, playlist != null, tracks.isEmpty()) {
+        if (musicRepository == null || playlist == null) return@LaunchedEffect
+        isLoadingRecommendations = true
+        val seedSnapshot = tracks
+        val currentIds = seedSnapshot.map { it.id }.toSet()
+        val fetched = withContext(Dispatchers.IO) {
+            val candidates = mutableListOf<Track>()
+            val seedArtists = seedSnapshot
+                .map { it.artist.substringBefore(",").substringBefore("ft.").substringBefore("feat.").trim() }
+                .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+                .distinct()
+                .shuffled()
+                .take(2)
+
+            for (artist in seedArtists) {
+                val res = musicRepository.search("$artist mix", "songs").getOrNull().orEmpty()
+                candidates.addAll(res)
+                if (candidates.size < 6) {
+                    val res2 = musicRepository.search(artist, "songs").getOrNull().orEmpty()
+                    candidates.addAll(res2)
+                }
+            }
+
+            if (candidates.none { it.id !in currentIds }) {
+                val homeRecs = musicRepository.getRecommendations().getOrNull()
+                if (homeRecs != null) {
+                    candidates.addAll(homeRecs["madeForYou"].orEmpty())
+                    candidates.addAll(homeRecs["trending"].orEmpty())
+                    candidates.addAll(homeRecs["popular"].orEmpty())
+                }
+            }
+
+            val deduped = candidates
+                .filter { it.id !in currentIds && it.title.isNotBlank() }
+                .distinctBy { it.id }
+            val normalLen = deduped.filter { it.duration <= 720 }
+            val pool = if (normalLen.size >= 4) normalLen else deduped
+            pool.shuffled().take(8)
+        }
+        recommendedTracks = fetched
+        isLoadingRecommendations = false
+    }
 
     val spotifySyncTarget = remember(playlist) {
         if (playlist == null || !playlist.isSpotifyImport) {
@@ -616,6 +672,106 @@ fun PlaylistDetailScreen(
                         }
                     }
                 }
+
+                // Spotify-style Recommended Songs section at the bottom of the playlist
+                if (musicRepository != null && !isReorderMode && searchQuery.isBlank()) {
+                    item(key = "rec_header") {
+                        Spacer(modifier = Modifier.height(26.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(glassConfig.borderSubtle)
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Lagu yang Direkomendasikan",
+                                    style = GlassTypography.headlineMedium.copy(fontSize = 18.sp),
+                                    color = glassConfig.textPrimary
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (tracks.isNotEmpty()) {
+                                        "Berdasarkan isi playlist ini"
+                                    } else {
+                                        "Mulai tambahkan lagu ke playlist ini"
+                                    },
+                                    style = GlassTypography.labelSmall,
+                                    color = glassConfig.textSecondary
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            GlassIconButton(
+                                icon = Icons.Filled.Refresh,
+                                onClick = {
+                                    if (!isLoadingRecommendations) {
+                                        recommendationRefreshKey++
+                                    }
+                                },
+                                size = 36.dp,
+                                iconSize = 18.dp,
+                                tint = glassConfig.accentPrimary,
+                                contentDescription = "Segarkan Rekomendasi"
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    if (isLoadingRecommendations && visibleRecommended.isEmpty()) {
+                        items(3, key = { idx -> "rec_skeleton_$idx" }) {
+                            Box(modifier = Modifier.padding(vertical = 4.dp)) {
+                                GlassSongSkeleton()
+                            }
+                        }
+                    } else if (visibleRecommended.isNotEmpty()) {
+                        itemsIndexed(
+                            items = visibleRecommended,
+                            key = { _, recTrack -> "rec_track_${recTrack.id}" }
+                        ) { _, recTrack ->
+                            Box(
+                                modifier = Modifier
+                                    .animateItem()
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                PlaylistRecommendedRow(
+                                    track = recTrack,
+                                    isPlaying = currentPlayingTrack?.id == recTrack.id && isPlaying,
+                                    onPlay = { onPlayTrack(recTrack, visibleRecommended) },
+                                    onAddToPlaylist = {
+                                        coroutineScope.launch {
+                                            playlistRepository.addTrackToPlaylist(playlistId, recTrack)
+                                            onShowMessage?.invoke("\"${recTrack.title}\" ditambahkan ke playlist")
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        item(key = "rec_refresh_footer") {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                GlassChip(
+                                    text = if (isLoadingRecommendations) "Memuat..." else "Segarkan Rekomendasi",
+                                    isSelected = false,
+                                    onClick = {
+                                        if (!isLoadingRecommendations) {
+                                            recommendationRefreshKey++
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -858,6 +1014,112 @@ private fun PlaylistReorderRow(
                         modifier = Modifier.size(20.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistRecommendedRow(
+    track: Track,
+    isPlaying: Boolean,
+    onPlay: () -> Unit,
+    onAddToPlaylist: () -> Unit
+) {
+    val glassConfig = LocalGlassConfig.current
+    val context = LocalContext.current
+    val cacheKey = track.id.ifBlank { track.thumbnail }
+    val imageRequest = remember(cacheKey, track.thumbnail) {
+        ImageRequest.Builder(context)
+            .data(track.thumbnail)
+            .size(192, 192)
+            .crossfade(true)
+            .memoryCacheKey("${cacheKey}_sm")
+            .diskCacheKey(cacheKey)
+            .build()
+    }
+
+    GlassCard(
+        onClick = onPlay,
+        shape = RoundedCornerShape(18.dp),
+        elevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(glassConfig.placeholderBrush)
+                    .border(0.8.dp, glassConfig.borderBrush, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (track.thumbnail.isNotBlank()) {
+                    AsyncImage(
+                        model = imageRequest,
+                        contentDescription = track.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = glassConfig.textSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    style = GlassTypography.titleMedium,
+                    color = if (isPlaying) glassConfig.accentPrimary else glassConfig.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = track.artist,
+                    style = GlassTypography.bodyMedium,
+                    color = glassConfig.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(glassConfig.activePillBg)
+                    .border(1.dp, glassConfig.accentPrimary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .clickable(onClick = onAddToPlaylist)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = "Tambah ke Playlist",
+                    tint = glassConfig.accentPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "Tambah",
+                    style = GlassTypography.labelSmall,
+                    color = glassConfig.accentPrimary,
+                    fontSize = 11.sp
+                )
             }
         }
     }

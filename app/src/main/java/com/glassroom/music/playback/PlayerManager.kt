@@ -15,6 +15,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import com.glassroom.music.data.local.OfflineAudioManager
 import com.glassroom.music.data.local.PreferencesManager
@@ -177,8 +178,20 @@ class PlayerManager(
         val mediaSourceFactory =
             androidx.media3.exoplayer.source.DefaultMediaSourceFactory(resolvingDataSourceFactory)
 
+        // Audio-tuned buffer: fast startup (1.5s) + deep 30s-90s lookahead to prevent mid-song stuttering
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 30_000,
+                /* maxBufferMs = */ 90_000,
+                /* bufferForPlaybackMs = */ 1_500,
+                /* bufferForPlaybackAfterRebufferMs = */ 3_000
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(mediaSourceFactory)
+            .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true) // true handles audio focus automatically
             .setHandleAudioBecomingNoisy(true) // pauses when headphones unplugged
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -424,7 +437,8 @@ class PlayerManager(
                     val dur = exoPlayer.duration
                     if (dur > 0) {
                         _duration.value = dur
-                        if (dur - pos in 1_000L..15_000L) {
+                        // Pre-queue next track only after current track is safely buffered (>8s played or last 25s)
+                        if (queuedNextTrackId == null && (pos >= 8_000L || dur - pos in 1_000L..25_000L)) {
                             prewarmNextTrackIfGapless()
                         }
                     }
@@ -848,7 +862,6 @@ class PlayerManager(
                 if (!offlineUri.isNullOrBlank()) {
                     if (currentPlayToken != playToken) return@launch
                     prepareAndPlayStream(track, offlineUri, startPositionMs)
-                    prewarmNextTrackIfGapless()
                     return@launch
                 }
 
@@ -912,7 +925,6 @@ class PlayerManager(
 
                 if (currentPlayToken != playToken) return@launch
                 prepareAndPlayStream(track, resolvedUrl, startPositionMs)
-                prewarmNextTrackIfGapless()
             } finally {
                 releaseTransitionWakeLock()
             }
