@@ -62,6 +62,8 @@ class PlayerManager(
     private var persistJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var lastPrewarmedTrackId: String? = null
+    private var queuedNextQueueIndex: Int? = null
+    private var queuedNextTrackId: String? = null
     private var consecutiveErrorCount: Int = 0
 
     private val transitionWakeLock: PowerManager.WakeLock? by lazy {
@@ -239,12 +241,18 @@ class PlayerManager(
         sleepTimerJob?.cancel()
         _sleepTimerRemainingMs.value = null
         _sleepStopAfterCurrentTrack.value = enabled
+        if (enabled) {
+            clearPreQueuedNextItem()
+        } else {
+            prewarmNextTrackIfGapless()
+        }
     }
 
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         _sleepTimerRemainingMs.value = null
         _sleepStopAfterCurrentTrack.value = false
+        prewarmNextTrackIfGapless()
     }
 
     private val _isShuffle = MutableStateFlow(false)
@@ -282,6 +290,50 @@ class PlayerManager(
             } else {
                 stopProgressTracker()
             }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+            val transitionedId = mediaItem?.mediaId ?: return
+            val targetIndex = queuedNextQueueIndex
+            val targetTrack = targetIndex?.let { _queue.value.getOrNull(it) }
+            if (targetIndex == null || targetTrack == null || targetTrack.id != transitionedId) {
+                return
+            }
+
+            // Remove completed item(s) before current index so the active track remains at index 0
+            val curExoIdx = exoPlayer.currentMediaItemIndex
+            if (curExoIdx > 0) {
+                exoPlayer.removeMediaItems(0, curExoIdx)
+            }
+
+            queuedNextQueueIndex = null
+            queuedNextTrackId = null
+            lastPrewarmedTrackId = null
+            consecutiveErrorCount = 0
+            ++currentPlayToken
+
+            _currentIndex.value = targetIndex
+            _currentTrack.value = targetTrack
+            _playbackError.value = null
+            _currentPosition.value = 0L
+            _duration.value = if (targetTrack.duration > 0) targetTrack.duration * 1000L else exoPlayer.duration.coerceAtLeast(0L)
+            _lyrics.value = null
+
+            if (_sleepStopAfterCurrentTrack.value) {
+                _sleepStopAfterCurrentTrack.value = false
+                exoPlayer.pause()
+                _isPlaying.value = false
+                return
+            }
+
+            fetchLyrics(targetTrack)
+            persistSession()
+            scope.launch {
+                playlistRepository.addToRecentlyPlayed(targetTrack)
+            }
+            // Pre-queue the next track in ExoPlayer so subsequent transitions never lose AudioFocus
+            prewarmNextTrackIfGapless()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -539,6 +591,8 @@ class PlayerManager(
             shifted.add(shuffleInsertPos.coerceIn(0, shifted.size), insertIndex)
             _shuffleOrder.value = shifted
         }
+        clearPreQueuedNextItem()
+        prewarmNextTrackIfGapless()
         persistSession()
     }
 
@@ -553,6 +607,9 @@ class PlayerManager(
         if (_isShuffle.value) {
             ensureShuffleOrder()
             _shuffleOrder.value = _shuffleOrder.value + currentList.lastIndex
+        }
+        if (queuedNextTrackId == null) {
+            prewarmNextTrackIfGapless()
         }
         persistSession()
     }
@@ -580,11 +637,7 @@ class PlayerManager(
         return "Playback error: ${error.localizedMessage ?: "Stream tidak dapat diputar"}"
     }
 
-    private suspend fun prepareAndPlayStream(
-        track: Track,
-        resolvedUrl: String,
-        startPositionMs: Long = 0L
-    ) {
+    private fun buildMediaItem(track: Track, resolvedUrl: String): MediaItem {
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.artist)
@@ -592,13 +645,41 @@ class PlayerManager(
             .setArtworkUri(if (track.thumbnail.isNotBlank()) android.net.Uri.parse(track.thumbnail) else null)
             .build()
 
-        val mediaItem = MediaItem.Builder()
+        return MediaItem.Builder()
             .setMediaId(track.id)
             .setUri(resolvedUrl)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    private fun clearPreQueuedNextItem() {
+        prewarmJob?.cancel()
+        queuedNextQueueIndex = null
+        queuedNextTrackId = null
+        lastPrewarmedTrackId = null
+        if (exoPlayer.mediaItemCount > 1) {
+            val removeStart = (exoPlayer.currentMediaItemIndex + 1).coerceAtMost(exoPlayer.mediaItemCount)
+            if (removeStart < exoPlayer.mediaItemCount) {
+                exoPlayer.removeMediaItems(removeStart, exoPlayer.mediaItemCount)
+            }
+        }
+    }
+
+    private suspend fun prepareAndPlayStream(
+        track: Track,
+        resolvedUrl: String,
+        startPositionMs: Long = 0L
+    ) {
+        val mediaItem = buildMediaItem(track, resolvedUrl)
 
         withContext(Dispatchers.Main) {
+            queuedNextQueueIndex = null
+            queuedNextTrackId = null
+            exoPlayer.repeatMode = if (_repeatMode.value == GlassRepeatMode.ONE) {
+                Player.REPEAT_MODE_ONE
+            } else {
+                Player.REPEAT_MODE_OFF
+            }
             exoPlayer.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
             exoPlayer.prepare()
             exoPlayer.play()
@@ -615,21 +696,125 @@ class PlayerManager(
     }
 
     private fun prewarmNextTrackIfGapless() {
-        if (!isGaplessEnabled) return
+        if (_sleepStopAfterCurrentTrack.value) {
+            clearPreQueuedNextItem()
+            return
+        }
+        if (_repeatMode.value == GlassRepeatMode.ONE) {
+            clearPreQueuedNextItem()
+            exoPlayer.repeatMode = Player.REPEAT_MODE_ONE
+            return
+        }
+        exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
+
         val q = _queue.value
-        if (q.size <= 1) return
+        if (q.isEmpty()) return
         if (_isShuffle.value) {
             ensureShuffleOrder()
         }
+
         val nextIndex = getNextTrackIndex()
-            ?: if (_repeatMode.value == GlassRepeatMode.ALL && !_isShuffle.value) 0 else return
+            ?: if (_repeatMode.value == GlassRepeatMode.ALL && !_isShuffle.value && q.size > 1) 0 else null
+
+        if (nextIndex == null) {
+            // If at the last song with Autoplay enabled, pre-fetch next track so ExoPlayer transitions seamlessly
+            if (isAutoplayEnabled && autoplayJob?.isActive != true) {
+                prequeueAutoplayTrack(_currentTrack.value ?: q.last())
+            }
+            return
+        }
+
         val nextTrack = q.getOrNull(nextIndex) ?: return
-        if (lastPrewarmedTrackId == nextTrack.id) return
+        if (queuedNextQueueIndex == nextIndex && queuedNextTrackId == nextTrack.id && exoPlayer.mediaItemCount > 1) {
+            return
+        }
+
+        val tokenSnapshot = currentPlayToken
         lastPrewarmedTrackId = nextTrack.id
         prewarmJob?.cancel()
-        prewarmJob = scope.launch(Dispatchers.IO) {
+        prewarmJob = scope.launch {
             try {
-                musicRepository.prewarmStreamUrl(nextTrack)
+                val nextUrl = resolvePlayableUriForTrack(nextTrack) ?: return@launch
+                if (currentPlayToken != tokenSnapshot || _sleepStopAfterCurrentTrack.value || _repeatMode.value == GlassRepeatMode.ONE) {
+                    return@launch
+                }
+                if (exoPlayer.mediaItemCount < 1) return@launch
+
+                val removeStart = exoPlayer.currentMediaItemIndex + 1
+                if (removeStart < exoPlayer.mediaItemCount) {
+                    exoPlayer.removeMediaItems(removeStart, exoPlayer.mediaItemCount)
+                }
+                exoPlayer.addMediaItem(buildMediaItem(nextTrack, nextUrl))
+                queuedNextQueueIndex = nextIndex
+                queuedNextTrackId = nextTrack.id
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private suspend fun resolvePlayableUriForTrack(track: Track): String? {
+        val offlineUri = offlineAudioManager?.getOfflineUri(track.id)
+        if (!offlineUri.isNullOrBlank()) {
+            return offlineUri
+        }
+        val isDirectPlayable = track.streamUrl.isNotBlank() &&
+            track.streamUrl.startsWith("http") &&
+            !track.streamUrl.contains("/api/stream") &&
+            !track.streamUrl.contains("googlevideo.com") &&
+            !track.streamUrl.contains("commondatastorage.googleapis.com") &&
+            !track.streamUrl.contains("codeskulptor")
+        if (isDirectPlayable) {
+            return track.streamUrl
+        }
+        val res = musicRepository.resolveStreamUrl(track.id, track.title, track.artist)
+        val direct = res.getOrNull().orEmpty()
+        if (res.isSuccess && isValidPlayableUrl(direct)) {
+            return direct
+        }
+        val altRes = musicRepository.resolveAlternativeStreamUrl(track.id, track.title, track.artist)
+        val altUrl = altRes.getOrNull().orEmpty()
+        return if (altRes.isSuccess && isValidPlayableUrl(altUrl)) altUrl else null
+    }
+
+    private fun prequeueAutoplayTrack(seedTrack: Track) {
+        val tokenSnapshot = currentPlayToken
+        autoplayJob?.cancel()
+        autoplayJob = scope.launch {
+            try {
+                val existingIds = _queue.value.map { it.id }.toSet()
+                val cleanTitle = seedTrack.title
+                    .replace(Regex("\\s*[\\(\\[].*?[\\)\\]]"), "")
+                    .trim()
+                val primaryQuery = listOf(seedTrack.artist, cleanTitle, "mix")
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                val artistQuery = seedTrack.artist.trim()
+
+                val nextPick = withContext(Dispatchers.IO) {
+                    val primary = if (primaryQuery.isNotBlank()) {
+                        musicRepository.search(primaryQuery, "songs").getOrNull().orEmpty()
+                            .filter { it.id !in existingIds && it.title.isNotBlank() }
+                    } else emptyList()
+                    val byArtist = if (primary.isEmpty() && artistQuery.isNotBlank()) {
+                        musicRepository.search(artistQuery, "songs").getOrNull().orEmpty()
+                            .filter { it.id !in existingIds && it.title.isNotBlank() }
+                    } else emptyList()
+                    val rec = if (primary.isEmpty() && byArtist.isEmpty()) {
+                        musicRepository.getRecommendations().getOrNull()?.get("trending").orEmpty()
+                            .filter { it.id !in existingIds && it.title.isNotBlank() }
+                    } else emptyList()
+                    (primary + byArtist + rec).firstOrNull()
+                } ?: return@launch
+
+                if (currentPlayToken != tokenSnapshot || !isAutoplayEnabled) return@launch
+                val updated = _queue.value + nextPick
+                _queue.value = updated
+                if (_isShuffle.value) {
+                    ensureShuffleOrder()
+                    _shuffleOrder.value = _shuffleOrder.value + (updated.size - 1)
+                }
+                persistSession()
+                prewarmNextTrackIfGapless()
             } catch (_: Exception) {
             }
         }
@@ -843,6 +1028,8 @@ class PlayerManager(
         } else {
             _shuffleOrder.value = emptyList()
         }
+        clearPreQueuedNextItem()
+        prewarmNextTrackIfGapless()
         preferencesManager?.let { prefs ->
             scope.launch(Dispatchers.IO) { prefs.setShuffle(newVal) }
         }
@@ -855,6 +1042,13 @@ class PlayerManager(
             GlassRepeatMode.ONE -> GlassRepeatMode.OFF
         }
         _repeatMode.value = nextMode
+        exoPlayer.repeatMode = if (nextMode == GlassRepeatMode.ONE) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
+        clearPreQueuedNextItem()
+        prewarmNextTrackIfGapless()
         preferencesManager?.let { prefs ->
             scope.launch(Dispatchers.IO) { prefs.setRepeatMode(nextMode.name) }
         }
@@ -881,6 +1075,8 @@ class PlayerManager(
                 return
             }
             if (_isShuffle.value) ensureShuffleOrder()
+            clearPreQueuedNextItem()
+            prewarmNextTrackIfGapless()
             persistSession()
         }
     }
@@ -903,6 +1099,8 @@ class PlayerManager(
             if (_isShuffle.value) {
                 _shuffleOrder.value = _shuffleOrder.value.map(remapIndex)
             }
+            clearPreQueuedNextItem()
+            prewarmNextTrackIfGapless()
             persistSession()
         }
     }
@@ -910,6 +1108,11 @@ class PlayerManager(
     fun clearQueue() {
         playJob?.cancel()
         lyricsJob?.cancel()
+        prewarmJob?.cancel()
+        autoplayJob?.cancel()
+        queuedNextQueueIndex = null
+        queuedNextTrackId = null
+        lastPrewarmedTrackId = null
         _queue.value = emptyList()
         _shuffleOrder.value = emptyList()
         _currentTrack.value = null
