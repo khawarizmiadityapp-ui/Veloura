@@ -1,7 +1,12 @@
 package com.glassroom.music.ui.library
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -23,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -51,6 +57,7 @@ fun LibraryScreen(
     val uiState by viewModel.uiState.collectAsState()
     val glassConfig = LocalGlassConfig.current
     var selectedArtist by remember { mutableStateOf<String?>(null) }
+    var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
@@ -99,6 +106,7 @@ fun LibraryScreen(
                 } else {
                     TrackList(
                         tracks = uiState.favoriteTracks,
+                        tabKey = "Lagu Disukai",
                         currentPlayingTrack = currentPlayingTrack,
                         isPlaying = isPlaying,
                         onTrackClick = onTrackClick,
@@ -117,6 +125,7 @@ fun LibraryScreen(
                 } else {
                     TrackList(
                         tracks = uiState.recentlyPlayed,
+                        tabKey = "Baru Diputar",
                         currentPlayingTrack = currentPlayingTrack,
                         isPlaying = isPlaying,
                         onTrackClick = onTrackClick,
@@ -135,6 +144,7 @@ fun LibraryScreen(
                 } else {
                     TrackList(
                         tracks = uiState.offlineTracks,
+                        tabKey = "Offline",
                         currentPlayingTrack = currentPlayingTrack,
                         isPlaying = isPlaying,
                         onTrackClick = onTrackClick,
@@ -193,6 +203,7 @@ fun LibraryScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         TrackList(
                             tracks = activeArtistTracks,
+                            tabKey = "Artis_${selectedArtist}",
                             currentPlayingTrack = currentPlayingTrack,
                             isPlaying = isPlaying,
                             onTrackClick = onTrackClick,
@@ -206,49 +217,73 @@ fun LibraryScreen(
                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 150.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(groupedByArtist) { (artist, artistTracks) ->
-                            GlassCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = { selectedArtist = artist }
+                        itemsIndexed(
+                            items = groupedByArtist,
+                            key = { _, entry -> "lib_artist_${entry.key}" }
+                        ) { index, (artist, artistTracks) ->
+                            val rowInteraction = remember { MutableInteractionSource() }
+                            val isRowPressed by rowInteraction.collectIsPressedAsState()
+                            val avatarScale by animateFloatAsState(
+                                targetValue = if (isRowPressed) 1.07f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.65f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "lib_artist_art_scale"
+                            )
+                            StaggeredEntranceBox(
+                                index = index,
+                                triggerKey = "Artis_list"
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(14.dp)
+                                GlassCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    isSelected = selectedArtist == artist,
+                                    interactionSource = rowInteraction,
+                                    onClick = { selectedArtist = artist }
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(CircleShape)
-                                            .background(glassConfig.placeholderBrush)
-                                            .border(1.dp, glassConfig.borderBrush, CircleShape),
-                                        contentAlignment = Alignment.Center
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(14.dp)
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .graphicsLayer {
+                                                    scaleX = avatarScale
+                                                    scaleY = avatarScale
+                                                }
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(glassConfig.placeholderBrush)
+                                                .border(1.dp, glassConfig.borderBrush, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Person,
+                                                contentDescription = null,
+                                                tint = glassConfig.textSecondary,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(14.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = artist,
+                                                style = GlassTypography.titleMedium,
+                                                color = glassConfig.textPrimary
+                                            )
+                                            Text(
+                                                text = "${artistTracks.size} lagu",
+                                                style = GlassTypography.labelSmall,
+                                                color = glassConfig.textSecondary
+                                            )
+                                        }
                                         Icon(
-                                            imageVector = Icons.Filled.Person,
+                                            imageVector = Icons.Filled.ChevronRight,
                                             contentDescription = null,
-                                            tint = glassConfig.textSecondary,
-                                            modifier = Modifier.size(22.dp)
+                                            tint = glassConfig.textTertiary,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = artist,
-                                            style = GlassTypography.titleMedium,
-                                            color = glassConfig.textPrimary
-                                        )
-                                        Text(
-                                            text = "${artistTracks.size} lagu",
-                                            style = GlassTypography.labelSmall,
-                                            color = glassConfig.textSecondary
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Filled.ChevronRight,
-                                        contentDescription = null,
-                                        tint = glassConfig.textTertiary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
                                 }
                             }
                         }
@@ -271,86 +306,111 @@ fun LibraryScreen(
                         itemsIndexed(
                             items = uiState.playlists,
                             key = { index, playlist -> "lib_pl_${playlist.id}_$index" }
-                        ) { _, playlist ->
-                            GlassCard(
-                                onClick = { onPlaylistClick(playlist) },
-                                modifier = Modifier.fillMaxWidth()
+                        ) { index, playlist ->
+                            val rowInteraction = remember { MutableInteractionSource() }
+                            val isRowPressed by rowInteraction.collectIsPressedAsState()
+                            val isCardSelected = selectedPlaylistId == playlist.id
+                            val artScale by animateFloatAsState(
+                                targetValue = if (isRowPressed) 1.07f else if (isCardSelected) 1.02f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.65f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "lib_pl_art_scale"
+                            )
+                            StaggeredEntranceBox(
+                                index = index,
+                                triggerKey = "Library_Playlist"
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(12.dp)
+                                GlassCard(
+                                    isSelected = isCardSelected,
+                                    interactionSource = rowInteraction,
+                                    onClick = {
+                                        selectedPlaylistId = playlist.id
+                                        onPlaylistClick(playlist)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(50.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(glassConfig.placeholderBrush)
-                                            .border(0.8.dp, glassConfig.borderBrush, RoundedCornerShape(14.dp)),
-                                        contentAlignment = Alignment.Center
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(12.dp)
                                     ) {
-                                        if (playlist.artwork.isNotBlank()) {
-                                            AsyncImage(
-                                                model = ImageRequest.Builder(LocalContext.current)
-                                                    .data(playlist.artwork)
-                                                    .crossfade(true)
-                                                    .memoryCacheKey(playlist.id.ifBlank { playlist.artwork })
-                                                    .build(),
-                                                contentDescription = playlist.name,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Filled.MusicNote,
-                                                contentDescription = null,
-                                                tint = glassConfig.textSecondary,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                text = playlist.name,
-                                                style = GlassTypography.titleMedium,
-                                                color = glassConfig.textPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false)
-                                            )
-                                            if (playlist.isSpotifyImport) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(Color(0xCC10B981))
-                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "Spotify",
-                                                        style = GlassTypography.labelSmall,
-                                                        color = Color.White,
-                                                        fontSize = 9.sp
-                                                    )
+                                        Box(
+                                            modifier = Modifier
+                                                .graphicsLayer {
+                                                    scaleX = artScale
+                                                    scaleY = artScale
                                                 }
+                                                .size(50.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(glassConfig.placeholderBrush)
+                                                .border(0.8.dp, glassConfig.borderBrush, RoundedCornerShape(14.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (playlist.artwork.isNotBlank()) {
+                                                AsyncImage(
+                                                    model = ImageRequest.Builder(LocalContext.current)
+                                                        .data(playlist.artwork)
+                                                        .crossfade(true)
+                                                        .memoryCacheKey(playlist.id.ifBlank { playlist.artwork })
+                                                        .build(),
+                                                    contentDescription = playlist.name,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Filled.MusicNote,
+                                                    contentDescription = null,
+                                                    tint = glassConfig.textSecondary,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
                                             }
                                         }
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = "${playlist.trackCount} lagu",
-                                            style = GlassTypography.labelSmall,
-                                            color = glassConfig.textSecondary
+                                        Spacer(modifier = Modifier.width(14.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = playlist.name,
+                                                    style = GlassTypography.titleMedium,
+                                                    color = glassConfig.textPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                if (playlist.isSpotifyImport) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(Color(0xCC10B981))
+                                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Spotify",
+                                                            style = GlassTypography.labelSmall,
+                                                            color = Color.White,
+                                                            fontSize = 9.sp
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = "${playlist.trackCount} lagu",
+                                                style = GlassTypography.labelSmall,
+                                                color = glassConfig.textSecondary
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Filled.ChevronRight,
+                                            contentDescription = null,
+                                            tint = glassConfig.textTertiary,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
-                                    Icon(
-                                        imageVector = Icons.Filled.ChevronRight,
-                                        contentDescription = null,
-                                        tint = glassConfig.textTertiary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
                                 }
                             }
                         }
@@ -364,6 +424,7 @@ fun LibraryScreen(
 @Composable
 private fun TrackList(
     tracks: List<Track>,
+    tabKey: String,
     currentPlayingTrack: Track?,
     isPlaying: Boolean,
     onTrackClick: (Track, List<Track>) -> Unit,
@@ -378,14 +439,20 @@ private fun TrackList(
         itemsIndexed(
             items = tracks,
             key = { index, track -> "lib_track_${track.id}_$index" }
-        ) { _, track ->
-            GlassSongCard(
-                track = track,
-                isPlaying = currentPlayingTrack?.id == track.id && isPlaying,
-                onClick = { onTrackClick(track, tracks) },
-                onFavoriteClick = { onFavoriteClick(track) },
-                onMoreClick = { onMoreClick(track) }
-            )
+        ) { index, track ->
+            StaggeredEntranceBox(
+                index = index,
+                triggerKey = tabKey
+            ) {
+                GlassSongCard(
+                    track = track,
+                    isPlaying = currentPlayingTrack?.id == track.id && isPlaying,
+                    isSelected = currentPlayingTrack?.id == track.id,
+                    onClick = { onTrackClick(track, tracks) },
+                    onFavoriteClick = { onFavoriteClick(track) },
+                    onMoreClick = { onMoreClick(track) }
+                )
+            }
         }
     }
 }

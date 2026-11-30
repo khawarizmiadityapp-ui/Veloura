@@ -1,8 +1,13 @@
 package com.glassroom.music.ui.playlist
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -36,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -270,8 +276,22 @@ fun PlaylistDetailScreen(
                             .fillMaxWidth()
                             .padding(vertical = 12.dp)
                     ) {
+                        val headerArtInteraction = remember { MutableInteractionSource() }
+                        val isHeaderArtPressed by headerArtInteraction.collectIsPressedAsState()
+                        val headerArtScale by animateFloatAsState(
+                            targetValue = if (isHeaderArtPressed) 1.045f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = 0.65f,
+                                stiffness = Spring.StiffnessMediumLow
+                            ),
+                            label = "playlist_header_art_scale"
+                        )
                         Box(
                             modifier = Modifier
+                                .graphicsLayer {
+                                    scaleX = headerArtScale
+                                    scaleY = headerArtScale
+                                }
                                 .size(180.dp)
                                 .shadow(
                                     elevation = if (glassConfig.isPaper) 10.dp else 16.dp,
@@ -284,6 +304,11 @@ fun PlaylistDetailScreen(
                                     width = 1.dp,
                                     brush = glassConfig.borderBrush,
                                     shape = RoundedCornerShape(26.dp)
+                                )
+                                .clickable(
+                                    interactionSource = headerArtInteraction,
+                                    indication = null,
+                                    onClick = {}
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
@@ -611,7 +636,9 @@ fun PlaylistDetailScreen(
                         items = displayedTracks,
                         key = { index, track -> "detail_track_${track.id}_$index" }
                     ) { index, track ->
-                        Box(
+                        StaggeredEntranceBox(
+                            index = index,
+                            triggerKey = "${playlistId}_${sortMode}_${isReorderMode}",
                             modifier = Modifier
                                 .animateItem()
                                 .padding(vertical = 4.dp)
@@ -652,6 +679,7 @@ fun PlaylistDetailScreen(
                                 GlassSongCard(
                                     track = track,
                                     isPlaying = currentPlayingTrack?.id == track.id && isPlaying,
+                                    isSelected = currentPlayingTrack?.id == track.id,
                                     onClick = { onPlayTrack(track, displayedTracks) },
                                     onFavoriteClick = {
                                         coroutineScope.launch {
@@ -733,8 +761,10 @@ fun PlaylistDetailScreen(
                         itemsIndexed(
                             items = visibleRecommended,
                             key = { _, recTrack -> "rec_track_${recTrack.id}" }
-                        ) { _, recTrack ->
-                            Box(
+                        ) { index, recTrack ->
+                            StaggeredEntranceBox(
+                                index = index,
+                                triggerKey = "rec_${playlistId}_${recommendationRefreshKey}",
                                 modifier = Modifier
                                     .animateItem()
                                     .padding(vertical = 4.dp)
@@ -742,6 +772,7 @@ fun PlaylistDetailScreen(
                                 PlaylistRecommendedRow(
                                     track = recTrack,
                                     isPlaying = currentPlayingTrack?.id == recTrack.id && isPlaying,
+                                    isSelected = currentPlayingTrack?.id == recTrack.id,
                                     onPlay = { onPlayTrack(recTrack, visibleRecommended) },
                                     onAddToPlaylist = {
                                         coroutineScope.launch {
@@ -1023,11 +1054,22 @@ private fun PlaylistReorderRow(
 private fun PlaylistRecommendedRow(
     track: Track,
     isPlaying: Boolean,
+    isSelected: Boolean = isPlaying,
     onPlay: () -> Unit,
     onAddToPlaylist: () -> Unit
 ) {
     val glassConfig = LocalGlassConfig.current
     val context = LocalContext.current
+    val rowInteraction = remember { MutableInteractionSource() }
+    val isRowPressed by rowInteraction.collectIsPressedAsState()
+    val artScale by animateFloatAsState(
+        targetValue = if (isRowPressed) 1.07f else if (isSelected) 1.02f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.65f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "rec_art_scale"
+    )
     val cacheKey = track.id.ifBlank { track.thumbnail }
     val imageRequest = remember(cacheKey, track.thumbnail) {
         ImageRequest.Builder(context)
@@ -1040,6 +1082,8 @@ private fun PlaylistRecommendedRow(
     }
 
     GlassCard(
+        isSelected = isSelected,
+        interactionSource = rowInteraction,
         onClick = onPlay,
         shape = RoundedCornerShape(18.dp),
         elevation = 1.dp,
@@ -1053,6 +1097,10 @@ private fun PlaylistRecommendedRow(
         ) {
             Box(
                 modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = artScale
+                        scaleY = artScale
+                    }
                     .size(48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(glassConfig.placeholderBrush)

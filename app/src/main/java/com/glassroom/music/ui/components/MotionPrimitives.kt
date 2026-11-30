@@ -33,8 +33,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -310,5 +312,48 @@ fun SonicLineVisualizer(
             brush = primaryBrush,
             style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
+    }
+}
+
+/**
+ * Staggered fade + slide-up entrance wrapper for cards in Library and Playlist screens.
+ * Runs entirely in the draw phase via graphicsLayer (zero layout/recomposition overhead per frame).
+ */
+@Composable
+fun StaggeredEntranceBox(
+    index: Int,
+    triggerKey: Any = Unit,
+    modifier: Modifier = Modifier,
+    delayStepMs: Int = 42,
+    maxStaggerIndex: Int = 8,
+    durationMs: Int = 340,
+    slideDistanceDp: Dp = 20.dp,
+    content: @Composable () -> Unit
+) {
+    val progress = remember(triggerKey) { Animatable(0f) }
+    val slideDistancePx = with(LocalDensity.current) { slideDistanceDp.toPx() }
+
+    LaunchedEffect(triggerKey) {
+        val staggerDelay = index.coerceIn(0, maxStaggerIndex) * delayStepMs
+        if (staggerDelay > 0) {
+            delay(staggerDelay.toLong())
+        }
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = durationMs,
+                easing = FastOutSlowInEasing
+            )
+        )
+    }
+
+    Box(
+        modifier = modifier.graphicsLayer {
+            val p = progress.value
+            alpha = p
+            translationY = (1f - p) * slideDistancePx
+        }
+    ) {
+        content()
     }
 }

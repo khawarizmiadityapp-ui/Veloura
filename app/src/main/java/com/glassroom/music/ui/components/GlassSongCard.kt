@@ -2,6 +2,7 @@ package com.glassroom.music.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -35,6 +36,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -50,6 +52,7 @@ fun GlassSongCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
+    isSelected: Boolean = isPlaying,
     isOfflineDownloaded: Boolean? = null,
     isOfflineDownloading: Boolean? = null,
     onFavoriteClick: (() -> Unit)? = null,
@@ -58,26 +61,60 @@ fun GlassSongCard(
     val glassConfig = LocalGlassConfig.current
     val resolvedDownloaded = isOfflineDownloaded ?: (track.id in LocalDownloadedTrackIds.current)
     val resolvedDownloading = isOfflineDownloading ?: (track.id in LocalDownloadingTrackIds.current)
+    val isHighlighted = isPlaying || isSelected
 
-    // Tactile spring press feedback
+    // Tactile spring press & selected-card visual lift
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val cardScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.975f else 1f,
+        targetValue = when {
+            isPressed -> 0.978f
+            isHighlighted -> 1.012f
+            else -> 1f
+        },
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessLow
         ),
         label = "song_card_press"
     )
+    val cardLiftDp by animateDpAsState(
+        targetValue = if (isHighlighted) (-2.5).dp else 0.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "song_card_lift"
+    )
+    val cardElevation by animateDpAsState(
+        targetValue = when {
+            isHighlighted && glassConfig.isPaper -> 6.dp
+            isHighlighted -> 10.dp
+            glassConfig.isPaper -> 1.dp
+            else -> 2.dp
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "song_card_elevation"
+    )
+    val artworkScale by animateFloatAsState(
+        targetValue = if (isPressed) 1.07f else if (isHighlighted) 1.02f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.65f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "song_artwork_touch_scale"
+    )
 
-    val cardBg = if (isPlaying) {
+    val cardBg = if (isHighlighted) {
         glassConfig.activePlayingCardBrush
     } else {
         glassConfig.cardBrush
     }
 
-    val borderBrush = if (isPlaying) {
+    val borderBrush = if (isHighlighted) {
         glassConfig.activePlayingBorderBrush
     } else {
         glassConfig.borderBrush
@@ -85,21 +122,23 @@ fun GlassSongCard(
 
     Box(
         modifier = modifier
+            .zIndex(if (isHighlighted) 1f else 0f)
             .graphicsLayer {
                 scaleX = cardScale
                 scaleY = cardScale
+                translationY = cardLiftDp.toPx()
             }
             .fillMaxWidth()
             .shadow(
-                elevation = if (glassConfig.isPaper) (if (isPlaying) 3.dp else 1.dp) else (if (isPlaying) 6.dp else 2.dp),
+                elevation = cardElevation,
                 shape = RoundedCornerShape(20.dp),
                 ambientColor = glassConfig.shadowAmbient,
-                spotColor = if (isPlaying) glassConfig.accentPrimary.copy(alpha = 0.22f) else Color.Transparent
+                spotColor = if (isHighlighted) glassConfig.accentPrimary.copy(alpha = 0.28f) else Color.Transparent
             )
             .clip(RoundedCornerShape(20.dp))
             .background(brush = cardBg)
             .border(
-                width = if (isPlaying) 1.2.dp else 1.dp,
+                width = if (isHighlighted) 1.25.dp else 1.dp,
                 brush = borderBrush,
                 shape = RoundedCornerShape(20.dp)
             )
@@ -114,9 +153,13 @@ fun GlassSongCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            // Artwork Container with fallback placeholder
+            // Artwork Container with subtle touch scale effect
             Box(
                 modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = artworkScale
+                        scaleY = artworkScale
+                    }
                     .size(52.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(glassConfig.placeholderBrush)

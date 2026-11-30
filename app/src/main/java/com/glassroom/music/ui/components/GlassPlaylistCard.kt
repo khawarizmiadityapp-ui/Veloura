@@ -1,6 +1,7 @@
 package com.glassroom.music.ui.components
 
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -38,27 +40,73 @@ fun GlassPlaylistCard(
     playlist: Playlist,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 140.dp
+    size: Dp = 140.dp,
+    isSelected: Boolean = false
 ) {
     val glassConfig = LocalGlassConfig.current
 
-    // Tactile spring press feedback
+    // Tactile spring press, artwork touch scale, and selected-card visual lift
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val cardScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.96f else 1f,
+        targetValue = when {
+            isPressed -> 0.97f
+            isSelected -> 1.02f
+            else -> 1f
+        },
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessLow
         ),
         label = "playlist_card_press"
     )
+    val cardLiftDp by animateDpAsState(
+        targetValue = when {
+            isSelected -> (-4).dp
+            isPressed -> (-1.5).dp
+            else -> 0.dp
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "playlist_card_lift"
+    )
+    val artworkScale by animateFloatAsState(
+        targetValue = when {
+            isPressed -> 1.06f
+            isSelected -> 1.025f
+            else -> 1f
+        },
+        animationSpec = spring(
+            dampingRatio = 0.65f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "playlist_artwork_touch_scale"
+    )
+    val artworkElevation by animateDpAsState(
+        targetValue = when {
+            isSelected && glassConfig.isPaper -> 9.dp
+            isSelected -> 14.dp
+            isPressed && glassConfig.isPaper -> 7.dp
+            isPressed -> 11.dp
+            glassConfig.isPaper -> 4.dp
+            else -> 8.dp
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "playlist_artwork_elevation"
+    )
 
     Column(
         modifier = modifier
+            .zIndex(if (isSelected) 1f else 0f)
             .graphicsLayer {
                 scaleX = cardScale
                 scaleY = cardScale
+                translationY = cardLiftDp.toPx()
             }
             .width(size)
             .clickable(
@@ -66,23 +114,23 @@ fun GlassPlaylistCard(
                 indication = null,
                 onClick = onClick
             )
-            .padding(vertical = 2.dp)
+            .padding(vertical = 4.dp)
     ) {
-        // Square Artwork with frosted border and Spotify Import badge
+        // Square Artwork with frosted border, touch scale, and Spotify Import badge
         Box(
             modifier = Modifier
                 .size(size)
                 .shadow(
-                    elevation = if (glassConfig.isPaper) 4.dp else 8.dp,
+                    elevation = artworkElevation,
                     shape = RoundedCornerShape(22.dp),
                     ambientColor = glassConfig.shadowAmbient,
-                    spotColor = glassConfig.shadowSpot
+                    spotColor = if (isSelected || isPressed) glassConfig.accentPrimary.copy(alpha = 0.30f) else glassConfig.shadowSpot
                 )
                 .clip(RoundedCornerShape(22.dp))
                 .background(glassConfig.placeholderBrush)
                 .border(
-                    width = 1.dp,
-                    brush = glassConfig.borderBrush,
+                    width = if (isSelected) 1.5.dp else 1.dp,
+                    brush = if (isSelected) glassConfig.activePlayingBorderBrush else glassConfig.borderBrush,
                     shape = RoundedCornerShape(22.dp)
                 ),
             contentAlignment = Alignment.Center
@@ -103,12 +151,21 @@ fun GlassPlaylistCard(
                     model = imageRequest,
                     contentDescription = playlist.name,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = artworkScale
+                            scaleY = artworkScale
+                        }
                 )
             } else {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = artworkScale
+                            scaleY = artworkScale
+                        }
                         .background(glassConfig.placeholderBrush),
                     contentAlignment = Alignment.Center
                 ) {
