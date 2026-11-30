@@ -1,8 +1,11 @@
 package com.glassroom.music.ui.queue
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -11,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
@@ -24,10 +28,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.glassroom.music.domain.model.Track
@@ -197,6 +207,12 @@ fun QueueSheet(
                     )
                 }
             } else {
+                val haptic = LocalHapticFeedback.current
+                val density = LocalDensity.current
+                val itemStepPx = remember(density) { with(density) { 72.dp.toPx() } }
+                var draggedOffset by remember { mutableStateOf<Int?>(null) }
+                var dragDeltaY by remember { mutableFloatStateOf(0f) }
+
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -204,18 +220,79 @@ fun QueueSheet(
                 ) {
                     itemsIndexed(
                         items = upcomingEntries,
-                        key = { offset, (actualIndex, track) -> "queue_${actualIndex}_${track.id}_$offset" }
+                        key = { offset, (_, track) ->
+                            var dupCount = 0
+                            for (i in 0 until offset) {
+                                if (upcomingEntries[i].second.id == track.id) dupCount++
+                            }
+                            "queue_${track.id}_$dupCount"
+                        }
                     ) { offset, (actualIndex, track) ->
+                        val isDraggingThis = draggedOffset == offset
+                        val dragScale by animateFloatAsState(
+                            targetValue = if (isDraggingThis) 1.03f else 1f,
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                            label = "queue_drag_scale"
+                        )
+                        val latestOffset by rememberUpdatedState(offset)
+                        val latestActualIndex by rememberUpdatedState(actualIndex)
+                        val latestLastIndex by rememberUpdatedState(upcomingEntries.lastIndex)
+
                         QueueUpcomingRow(
                             track = track,
                             isReordering = isReordering && !isShuffle,
+                            canDrag = !isShuffle && upcomingEntries.size > 1,
+                            isDragging = isDraggingThis,
                             canMoveUp = offset > 0,
                             canMoveDown = offset < upcomingEntries.lastIndex,
                             onSelect = { onTrackSelect(actualIndex) },
                             onMoveUp = { onReorderQueue(actualIndex, actualIndex - 1) },
                             onMoveDown = { onReorderQueue(actualIndex, actualIndex + 1) },
                             onRemove = { onRemoveFromQueue(actualIndex) },
-                            modifier = Modifier.animateItem()
+                            dragHandleModifier = Modifier.pointerInput(track.id, isShuffle) {
+                                if (isShuffle) return@pointerInput
+                                detectDragGestures(
+                                    onDragStart = {
+                                        draggedOffset = latestOffset
+                                        dragDeltaY = 0f
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                    onDragEnd = {
+                                        draggedOffset = null
+                                        dragDeltaY = 0f
+                                    },
+                                    onDragCancel = {
+                                        draggedOffset = null
+                                        dragDeltaY = 0f
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragDeltaY += dragAmount.y
+                                        val curOff = draggedOffset ?: latestOffset
+                                        if (dragDeltaY > itemStepPx && curOff < latestLastIndex) {
+                                            val fromIdx = latestActualIndex
+                                            onReorderQueue(fromIdx, fromIdx + 1)
+                                            draggedOffset = curOff + 1
+                                            dragDeltaY -= itemStepPx
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        } else if (dragDeltaY < -itemStepPx && curOff > 0) {
+                                            val fromIdx = latestActualIndex
+                                            onReorderQueue(fromIdx, fromIdx - 1)
+                                            draggedOffset = curOff - 1
+                                            dragDeltaY += itemStepPx
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+                                )
+                            },
+                            modifier = Modifier
+                                .animateItem()
+                                .zIndex(if (isDraggingThis) 10f else 0f)
+                                .graphicsLayer {
+                                    translationY = if (isDraggingThis) dragDeltaY else 0f
+                                    scaleX = dragScale
+                                    scaleY = dragScale
+                                }
                         )
                     }
                 }
@@ -228,20 +305,24 @@ fun QueueSheet(
 private fun QueueUpcomingRow(
     track: Track,
     isReordering: Boolean,
+    canDrag: Boolean,
+    isDragging: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onSelect: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
+    dragHandleModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
     val glassConfig = LocalGlassConfig.current
 
     GlassCard(
-        onClick = if (isReordering) null else onSelect,
+        onClick = if (isReordering || isDragging) null else onSelect,
         shape = RoundedCornerShape(18.dp),
-        elevation = 1.dp,
+        borderColor = if (isDragging) glassConfig.accentPrimary.copy(alpha = 0.7f) else null,
+        elevation = if (isDragging) 12.dp else 1.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -250,6 +331,21 @@ private fun QueueUpcomingRow(
                 .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (canDrag) {
+                Box(
+                    modifier = dragHandleModifier
+                        .padding(end = 8.dp)
+                        .size(28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DragHandle,
+                        contentDescription = "Seret untuk atur urutan",
+                        tint = if (isDragging) glassConfig.accentPrimary else glassConfig.textTertiary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .size(46.dp)

@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
@@ -19,6 +20,8 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
@@ -39,8 +42,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -123,26 +129,46 @@ fun FullPlayerScreen(
         }
     )
 
-    val artworkScale: Float = if (isPlaying) {
+    // Floating Artwork: weightless levitation + breathing scale while playing, grounded rest when paused
+    val basePlayScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1.0f else 0.94f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
+        label = "artwork_play_scale"
+    )
+    val artworkBreath: Float
+    val artworkFloatY: Float
+    if (isPlaying) {
         val infiniteTransition = rememberInfiniteTransition(label = "artwork_float")
         val breathing by infiniteTransition.animateFloat(
             initialValue = 1.0f,
-            targetValue = 1.025f,
+            targetValue = 1.022f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3000, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "scale_anim"
         )
-        breathing
-    } else {
-        val resting by animateFloatAsState(
-            targetValue = 0.98f,
-            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-            label = "scale_rest_anim"
+        val levitation by infiniteTransition.animateFloat(
+            initialValue = -10f,
+            targetValue = 10f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "float_y_anim"
         )
-        resting
+        artworkBreath = breathing
+        artworkFloatY = levitation
+    } else {
+        artworkBreath = 1.0f
+        artworkFloatY = 0f
     }
+    val artworkScale = basePlayScale * artworkBreath
+    val animatedFloatY by animateFloatAsState(
+        targetValue = artworkFloatY,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 260f),
+        label = "artwork_float_y_smooth"
+    )
 
     val glassConfig = LocalGlassConfig.current
     val artworkColors = rememberAnimatedArtworkColors(track = currentTrack)
@@ -163,6 +189,31 @@ fun FullPlayerScreen(
         }
     } else {
         Modifier
+    }
+
+    val titleSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = "track_title_block"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = { _, _ ->
+                    spring(
+                        dampingRatio = 0.86f,
+                        stiffness = 380f
+                    )
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
+
+    val haptic = LocalHapticFeedback.current
+    val seekRelativeMs: (Long) -> Unit = { deltaMs ->
+        val cur = playerManager.currentPosition.value
+        val maxDur = playerManager.duration.value.coerceAtLeast(0L)
+        val target = if (maxDur > 0L) (cur + deltaMs).coerceIn(0L, maxDur) else (cur + deltaMs).coerceAtLeast(0L)
+        playerManager.seekTo(target)
     }
 
     if (currentTrack == null) {
@@ -299,6 +350,7 @@ fun FullPlayerScreen(
                                 artworkSize = artworkSize,
                                 lyricsHeight = lyricsHeight,
                                 artworkScale = artworkScale,
+                                artworkFloatY = animatedFloatY,
                                 animatedArtworkOffsetX = animatedArtworkOffsetX,
                                 artworkColors = artworkColors,
                                 artworkSharedModifier = artworkSharedModifier,
@@ -312,7 +364,12 @@ fun FullPlayerScreen(
                                     artworkDragX = 0f
                                 },
                                 onSeekLyrics = { playerManager.seekTo(it) },
-                                onRetryLyrics = { playerManager.fetchLyrics(activeTrack) }
+                                onRetryLyrics = { playerManager.fetchLyrics(activeTrack) },
+                                onSeekRelative = seekRelativeMs,
+                                onDoubleTapFavorite = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onToggleFavorite()
+                                }
                             )
                         }
 
@@ -333,10 +390,19 @@ fun FullPlayerScreen(
                                     }
                                 },
                                 onMoreOptions = onMoreOptions,
+                                titleSharedModifier = titleSharedModifier,
                                 modifier = swipeDownModifier
                             )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            SonicLineVisualizer(
+                                isPlaying = isPlaying,
+                                primaryColor = artworkColors.primary,
+                                secondaryColor = artworkColors.secondary
+                            )
+
+                            Spacer(modifier = Modifier.height(6.dp))
 
                             FullPlayerSliderSection(
                                 trackId = activeTrack.id,
@@ -415,6 +481,7 @@ fun FullPlayerScreen(
                         artworkSize = artworkSize,
                         lyricsHeight = lyricsHeight,
                         artworkScale = artworkScale,
+                        artworkFloatY = animatedFloatY,
                         animatedArtworkOffsetX = animatedArtworkOffsetX,
                         artworkColors = artworkColors,
                         artworkSharedModifier = artworkSharedModifier,
@@ -428,7 +495,12 @@ fun FullPlayerScreen(
                             artworkDragX = 0f
                         },
                         onSeekLyrics = { playerManager.seekTo(it) },
-                        onRetryLyrics = { playerManager.fetchLyrics(activeTrack) }
+                        onRetryLyrics = { playerManager.fetchLyrics(activeTrack) },
+                        onSeekRelative = seekRelativeMs,
+                        onDoubleTapFavorite = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleFavorite()
+                        }
                     )
 
                     if (!isCompactHeight) {
@@ -446,11 +518,22 @@ fun FullPlayerScreen(
                             }
                         },
                         onMoreOptions = onMoreOptions,
+                        titleSharedModifier = titleSharedModifier,
                         modifier = swipeDownModifier
                     )
 
                     if (!isCompactHeight) {
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+
+                    SonicLineVisualizer(
+                        isPlaying = isPlaying,
+                        primaryColor = artworkColors.primary,
+                        secondaryColor = artworkColors.secondary
+                    )
+
+                    if (!isCompactHeight) {
+                        Spacer(modifier = Modifier.height(4.dp))
                     }
 
                     FullPlayerSliderSection(
@@ -706,6 +789,7 @@ private fun FullPlayerCenterMedia(
     artworkSize: Dp,
     lyricsHeight: Dp,
     artworkScale: Float,
+    artworkFloatY: Float,
     animatedArtworkOffsetX: Float,
     artworkColors: ArtworkColors,
     artworkSharedModifier: Modifier,
@@ -713,9 +797,20 @@ private fun FullPlayerCenterMedia(
     onArtworkDrag: (Float) -> Unit,
     onArtworkDragStop: () -> Unit,
     onSeekLyrics: (Long) -> Unit,
-    onRetryLyrics: () -> Unit
+    onRetryLyrics: () -> Unit,
+    onSeekRelative: (Long) -> Unit = {},
+    onDoubleTapFavorite: () -> Unit = {}
 ) {
     val glassConfig = LocalGlassConfig.current
+    val haptic = LocalHapticFeedback.current
+    var gestureOverlay by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(gestureOverlay) {
+        if (gestureOverlay != null) {
+            kotlinx.coroutines.delay(650L)
+            gestureOverlay = null
+        }
+    }
     AnimatedContent(
         targetState = showLyrics,
         transitionSpec = {
@@ -736,6 +831,27 @@ private fun FullPlayerCenterMedia(
                 containerHeight = lyricsHeight
             )
         } else {
+            val dynamicElevation by animateDpAsState(
+                targetValue = when {
+                    glassConfig.isPaper -> if (isPlaying) 18.dp else 10.dp
+                    isPlaying -> 30.dp
+                    else -> 14.dp
+                },
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 300f),
+                label = "artwork_elevation"
+            )
+            val dynamicRimBrush = if (glassConfig.isPaper) {
+                glassConfig.borderBrush
+            } else {
+                Brush.linearGradient(
+                    listOf(
+                        artworkColors.primary.copy(alpha = if (isPlaying) 0.72f else 0.35f),
+                        Color.White.copy(alpha = if (glassConfig.isDark) 0.32f else 0.85f),
+                        artworkColors.secondary.copy(alpha = if (isPlaying) 0.65f else 0.30f)
+                    )
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -747,8 +863,35 @@ private fun FullPlayerCenterMedia(
                         .size(artworkSize)
                         .graphicsLayer {
                             translationX = animatedArtworkOffsetX
+                            translationY = artworkFloatY
                             scaleX = artworkScale
                             scaleY = artworkScale
+                            rotationZ = (animatedArtworkOffsetX / 180f) * 2.5f
+                            rotationY = (animatedArtworkOffsetX / 180f) * 8f
+                            cameraDistance = 14f * density
+                        }
+                        .pointerInput(track.id) {
+                            detectTapGestures(
+                                onDoubleTap = { offset ->
+                                    val third = size.width / 3f
+                                    when {
+                                        offset.x < third -> {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSeekRelative(-10_000L)
+                                            gestureOverlay = "rewind"
+                                        }
+                                        offset.x > third * 2f -> {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSeekRelative(10_000L)
+                                            gestureOverlay = "forward"
+                                        }
+                                        else -> {
+                                            onDoubleTapFavorite()
+                                            gestureOverlay = "favorite"
+                                        }
+                                    }
+                                }
+                            )
                         }
                         .draggable(
                             orientation = Orientation.Horizontal,
@@ -756,16 +899,16 @@ private fun FullPlayerCenterMedia(
                             onDragStopped = { onArtworkDragStop() }
                         )
                         .shadow(
-                            elevation = if (glassConfig.isPaper) 16.dp else 28.dp,
+                            elevation = dynamicElevation,
                             shape = RoundedCornerShape(32.dp),
-                            ambientColor = if (glassConfig.isPaper) glassConfig.shadowAmbient else artworkColors.primary.copy(alpha = if (glassConfig.isDark) 0.55f else 0.25f),
-                            spotColor = if (glassConfig.isPaper) glassConfig.shadowSpot else artworkColors.secondary.copy(alpha = if (glassConfig.isDark) 0.40f else 0.18f)
+                            ambientColor = if (glassConfig.isPaper) glassConfig.shadowAmbient else artworkColors.primary.copy(alpha = if (glassConfig.isDark) 0.62f else 0.30f),
+                            spotColor = if (glassConfig.isPaper) glassConfig.shadowSpot else artworkColors.secondary.copy(alpha = if (glassConfig.isDark) 0.48f else 0.22f)
                         )
                         .clip(RoundedCornerShape(32.dp))
                         .background(brush = glassConfig.cardBrush)
                         .border(
-                            width = 1.5.dp,
-                            brush = glassConfig.borderBrush,
+                            width = 1.6.dp,
+                            brush = dynamicRimBrush,
                             shape = RoundedCornerShape(32.dp)
                         )
                         .padding(7.dp)
@@ -780,17 +923,26 @@ private fun FullPlayerCenterMedia(
                         AnimatedContent(
                             targetState = track.thumbnail,
                             transitionSpec = {
-                                fadeIn(tween(350)) togetherWith fadeOut(tween(250))
+                                (fadeIn(tween(360)) + scaleIn(initialScale = 0.93f, animationSpec = tween(360, easing = FastOutSlowInEasing)))
+                                    .togetherWith(fadeOut(tween(240)) + scaleOut(targetScale = 1.04f, animationSpec = tween(240)))
                             },
                             label = "full_artwork_crossfade"
                         ) { thumb ->
                             if (thumb.isNotBlank()) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(LocalContext.current)
+                                val context = LocalContext.current
+                                val cacheKey = track.id.ifBlank { thumb }
+                                val imageRequest = remember(cacheKey, thumb) {
+                                    ImageRequest.Builder(context)
                                         .data(thumb)
+                                        .size(720, 720)
                                         .crossfade(true)
-                                        .memoryCacheKey(track.id.ifBlank { thumb })
-                                        .build(),
+                                        .placeholderMemoryCacheKey("${cacheKey}_sm")
+                                        .memoryCacheKey("${cacheKey}_lg")
+                                        .diskCacheKey(cacheKey)
+                                        .build()
+                                }
+                                AsyncImage(
+                                    model = imageRequest,
                                     contentDescription = track.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -811,6 +963,57 @@ private fun FullPlayerCenterMedia(
                                 }
                             }
                         }
+
+                        // Gesture visual feedback overlay (Double-tap -10s / +10s / Like)
+                        AnimatedVisibility(
+                            visible = gestureOverlay != null,
+                            enter = scaleIn(initialScale = 0.72f, animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f)) + fadeIn(tween(140)),
+                            exit = scaleOut(targetScale = 1.15f, animationSpec = tween(220)) + fadeOut(tween(200))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(84.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x990F172A))
+                                    .border(1.dp, Color(0x55FFFFFF), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when (gestureOverlay) {
+                                    "rewind" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(
+                                            imageVector = Icons.Filled.FastRewind,
+                                            contentDescription = "Mundur 10 detik",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                        Text(
+                                            text = "-10d",
+                                            style = GlassTypography.labelSmall,
+                                            color = Color.White
+                                        )
+                                    }
+                                    "forward" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(
+                                            imageVector = Icons.Filled.FastForward,
+                                            contentDescription = "Maju 10 detik",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                        Text(
+                                            text = "+10d",
+                                            style = GlassTypography.labelSmall,
+                                            color = Color.White
+                                        )
+                                    }
+                                    else -> Icon(
+                                        imageVector = Icons.Filled.Favorite,
+                                        contentDescription = "Favorit",
+                                        tint = glassConfig.heartActive,
+                                        modifier = Modifier.size(38.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -825,6 +1028,7 @@ private fun FullPlayerMetadataRow(
     onToggleFavorite: () -> Unit,
     onArtistClick: ((String) -> Unit)?,
     onMoreOptions: ((Track) -> Unit)?,
+    titleSharedModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
     val glassConfig = LocalGlassConfig.current
@@ -839,7 +1043,9 @@ private fun FullPlayerMetadataRow(
                 (slideInVertically(animationSpec = tween(280)) { height -> height / 2 } + fadeIn(tween(280)))
                     .togetherWith(slideOutVertically(animationSpec = tween(220)) { height -> -height / 2 } + fadeOut(tween(220)))
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .then(titleSharedModifier),
             label = "full_metadata_anim"
         ) { (title, artist) ->
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -898,27 +1104,39 @@ private fun FullPlayerMetadataRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
-                modifier = Modifier.graphicsLayer {
-                    scaleX = favScale
-                    scaleY = favScale
-                }
+                modifier = Modifier
+                    .size(46.dp)
+                    .graphicsLayer {
+                        scaleX = favScale
+                        scaleY = favScale
+                    }
+                    .shadow(
+                        elevation = if (glassConfig.isPaper) 3.dp else 6.dp,
+                        shape = CircleShape,
+                        ambientColor = glassConfig.shadowAmbient,
+                        spotColor = glassConfig.shadowSpot
+                    )
+                    .clip(CircleShape)
+                    .background(
+                        brush = if (isFavorite) {
+                            Brush.verticalGradient(
+                                when {
+                                    glassConfig.isPaper -> listOf(Color(0xFFFEE5D9), Color(0xFFFCD5C2))
+                                    glassConfig.isDark -> listOf(Color(0x40EF4444), Color(0x20F43F5E))
+                                    else -> listOf(Color(0xFFFFE4E6), Color(0xFFFECDD3))
+                                }
+                            )
+                        } else glassConfig.cardBrush
+                    )
+                    .border(1.dp, glassConfig.borderBrush, CircleShape)
+                    .clickable(onClick = onToggleFavorite),
+                contentAlignment = Alignment.Center
             ) {
-                GlassIconButton(
-                    icon = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    onClick = onToggleFavorite,
-                    tint = if (isFavorite) glassConfig.heartActive else glassConfig.textTertiary,
-                    backgroundBrush = if (isFavorite) {
-                        Brush.verticalGradient(
-                            when {
-                                glassConfig.isPaper -> listOf(Color(0xFFFEE5D9), Color(0xFFFCD5C2))
-                                glassConfig.isDark -> listOf(Color(0x40EF4444), Color(0x20F43F5E))
-                                else -> listOf(Color(0xFFFFE4E6), Color(0xFFFECDD3))
-                            }
-                        )
-                    } else glassConfig.cardBrush,
-                    size = 46.dp,
-                    iconSize = 23.dp,
-                    contentDescription = "Favorit"
+                AnimatedFavoriteHeart(
+                    isFavorite = isFavorite,
+                    activeColor = glassConfig.heartActive,
+                    inactiveColor = glassConfig.textTertiary,
+                    iconSize = 23.dp
                 )
             }
 

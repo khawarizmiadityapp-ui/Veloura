@@ -1,5 +1,6 @@
 package com.glassroom.music.ui.theme
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -101,74 +102,72 @@ val PaperBackgroundBrush = Brush.verticalGradient(
     )
 )
 
+@Immutable
 data class GlassConfig(
     val isDark: Boolean = false,
     val isPaper: Boolean = false,
     val intensity: Float = 0.75f // Glass: 0.25..0.95 opacity | Paper: 0.25..0.95 warmth & grain
 ) {
     // Normalized 0..1 curve across the 0.25..0.95 slider for crisp, unmistakable transparency steps
-    private val normalizedIntensity: Float
-        get() = ((intensity - 0.22f) / 0.73f).coerceIn(0f, 1f)
+    private val normalizedIntensity: Float = ((intensity - 0.22f) / 0.73f).coerceIn(0f, 1f)
 
-    val cardBrush: Brush
-        get() {
-            val factor = intensity.coerceIn(0.2f, 1.0f)
-            val t = normalizedIntensity
-            if (isPaper) {
-                val top = lerp(Color(0xFFFFFEF9), Color(0xFFF6ECDA), factor)
-                val bottom = lerp(Color(0xFFFAF4E8), Color(0xFFEBDCC2), factor)
-                return Brush.verticalGradient(listOf(top, bottom))
-            }
-            return if (isDark) {
-                val topAlpha = (0.07f + t * 0.84f).coerceIn(0.06f, 0.92f)
-                val bottomAlpha = (0.03f + t * 0.79f).coerceIn(0.03f, 0.84f)
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF28354A).copy(alpha = topAlpha),
-                        Color(0xFF101622).copy(alpha = bottomAlpha)
-                    )
+    // Pre-computed cached brushes (allocated once per GlassConfig instance instead of per recomposition)
+    val cardBrush: Brush = run {
+        val factor = intensity.coerceIn(0.2f, 1.0f)
+        val t = normalizedIntensity
+        if (isPaper) {
+            val top = lerp(Color(0xFFFFFEF9), Color(0xFFF6ECDA), factor)
+            val bottom = lerp(Color(0xFFFAF4E8), Color(0xFFEBDCC2), factor)
+            Brush.verticalGradient(listOf(top, bottom))
+        } else if (isDark) {
+            val topAlpha = (0.07f + t * 0.84f).coerceIn(0.06f, 0.92f)
+            val bottomAlpha = (0.03f + t * 0.79f).coerceIn(0.03f, 0.84f)
+            Brush.verticalGradient(
+                listOf(
+                    Color(0xFF28354A).copy(alpha = topAlpha),
+                    Color(0xFF101622).copy(alpha = bottomAlpha)
                 )
-            } else {
-                val topAlpha = (0.14f + t * 0.82f).coerceIn(0.14f, 0.96f)
-                val bottomAlpha = (0.07f + t * 0.81f).coerceIn(0.07f, 0.88f)
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFFFFFFFF).copy(alpha = topAlpha),
-                        Color(0xFFEDF2F7).copy(alpha = bottomAlpha)
-                    )
+            )
+        } else {
+            val topAlpha = (0.14f + t * 0.82f).coerceIn(0.14f, 0.96f)
+            val bottomAlpha = (0.07f + t * 0.81f).coerceIn(0.07f, 0.88f)
+            Brush.verticalGradient(
+                listOf(
+                    Color(0xFFFFFFFF).copy(alpha = topAlpha),
+                    Color(0xFFEDF2F7).copy(alpha = bottomAlpha)
                 )
-            }
+            )
         }
+    }
 
-    val borderBrush: Brush
-        get() {
-            val t = normalizedIntensity
-            return when {
-                isPaper -> Brush.verticalGradient(
-                    listOf(
-                        Color(0xFFF5EFE3),
-                        Color(0xFFD8CAB4),
-                        Color(0xFFC7B69C)
-                    )
+    val borderBrush: Brush = run {
+        val t = normalizedIntensity
+        when {
+            isPaper -> Brush.verticalGradient(
+                listOf(
+                    Color(0xFFF5EFE3),
+                    Color(0xFFD8CAB4),
+                    Color(0xFFC7B69C)
                 )
-                isDark -> Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.52f - t * 0.16f),
-                        Color.White.copy(alpha = 0.18f - t * 0.04f),
-                        Color(0xFF38BDF8).copy(alpha = 0.26f - t * 0.10f),
-                        Color(0x33000000)
-                    )
+            )
+            isDark -> Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.52f - t * 0.16f),
+                    Color.White.copy(alpha = 0.18f - t * 0.04f),
+                    Color(0xFF38BDF8).copy(alpha = 0.26f - t * 0.10f),
+                    Color(0x33000000)
                 )
-                else -> Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.96f),
-                        Color.White.copy(alpha = 0.62f - t * 0.14f),
-                        Color(0xFF38BDF8).copy(alpha = 0.30f - t * 0.10f),
-                        Color(0x260F172A)
-                    )
+            )
+            else -> Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.96f),
+                    Color.White.copy(alpha = 0.62f - t * 0.14f),
+                    Color(0xFF38BDF8).copy(alpha = 0.30f - t * 0.10f),
+                    Color(0x260F172A)
                 )
-            }
+            )
         }
+    }
 
     val backgroundBrush: Brush
         get() = when {
@@ -219,31 +218,29 @@ data class GlassConfig(
             else -> GlassBorderSubtle
         }
 
-    val miniPlayerBrush: Brush
-        get() {
-            val factor = intensity.coerceIn(0.2f, 1.0f)
-            val t = normalizedIntensity
-            if (isPaper) {
-                val top = lerp(Color(0xFFFFFEFA), Color(0xFFFAF3E4), factor)
-                val bottom = lerp(Color(0xFFF9F2E4), Color(0xFFF0E4CF), factor)
-                return Brush.verticalGradient(listOf(top, bottom))
-            }
-            return if (isDark) {
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF222D40).copy(alpha = (0.34f + t * 0.62f).coerceIn(0.32f, 0.96f)),
-                        Color(0xFF0E1420).copy(alpha = (0.24f + t * 0.70f).coerceIn(0.22f, 0.94f))
-                    )
+    val miniPlayerBrush: Brush = run {
+        val factor = intensity.coerceIn(0.2f, 1.0f)
+        val t = normalizedIntensity
+        if (isPaper) {
+            val top = lerp(Color(0xFFFFFEFA), Color(0xFFFAF3E4), factor)
+            val bottom = lerp(Color(0xFFF9F2E4), Color(0xFFF0E4CF), factor)
+            Brush.verticalGradient(listOf(top, bottom))
+        } else if (isDark) {
+            Brush.verticalGradient(
+                listOf(
+                    Color(0xFF222D40).copy(alpha = (0.34f + t * 0.62f).coerceIn(0.32f, 0.96f)),
+                    Color(0xFF0E1420).copy(alpha = (0.24f + t * 0.70f).coerceIn(0.22f, 0.94f))
                 )
-            } else {
-                Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = (0.42f + t * 0.56f).coerceIn(0.40f, 0.98f)),
-                        Color(0xFFF1F5F9).copy(alpha = (0.30f + t * 0.66f).coerceIn(0.28f, 0.96f))
-                    )
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = (0.42f + t * 0.56f).coerceIn(0.40f, 0.98f)),
+                    Color(0xFFF1F5F9).copy(alpha = (0.30f + t * 0.66f).coerceIn(0.28f, 0.96f))
                 )
-            }
+            )
         }
+    }
 
     val dialogBrush: Brush
         get() = when {

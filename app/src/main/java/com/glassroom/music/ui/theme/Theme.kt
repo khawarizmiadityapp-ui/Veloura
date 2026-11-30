@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
@@ -85,11 +86,13 @@ fun GlassroomTheme(
         ),
         label = "veloura_glass_intensity"
     )
-    val glassConfig = GlassConfig(
-        isDark = effectiveDark,
-        isPaper = paperTheme,
-        intensity = animatedIntensity
-    )
+    val glassConfig = remember(effectiveDark, paperTheme, animatedIntensity) {
+        GlassConfig(
+            isDark = effectiveDark,
+            isPaper = paperTheme,
+            intensity = animatedIntensity
+        )
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {

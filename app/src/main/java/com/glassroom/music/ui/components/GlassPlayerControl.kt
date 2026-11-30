@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
@@ -189,7 +190,14 @@ fun GlassPlayerControl(
                 )
             }
 
-            // Main Play Glass Orb
+            // Main Play Glass Orb with subtle circle <-> squircle shape morph & geometric icon morph
+            val orbCornerPercent by animateIntAsState(
+                targetValue = if (isPlaying && !isLoading) 36 else 50,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                label = "play_orb_corner"
+            )
+            val orbShape = RoundedCornerShape(percent = orbCornerPercent)
+
             Box(
                 modifier = Modifier
                     .graphicsLayer {
@@ -199,11 +207,11 @@ fun GlassPlayerControl(
                     .size(74.dp)
                     .shadow(
                         elevation = if (glassConfig.isPaper) 10.dp else 16.dp,
-                        shape = CircleShape,
+                        shape = orbShape,
                         ambientColor = if (glassConfig.isPaper) glassConfig.shadowAmbient else if (glassConfig.isDark) Color(0x6606B6D4) else Color(0x330F172A),
                         spotColor = if (glassConfig.isPaper) glassConfig.shadowSpot else if (glassConfig.isDark) Color(0x4D8B5CF6) else Color(0x2638BDF8)
                     )
-                    .clip(CircleShape)
+                    .clip(orbShape)
                     .background(
                         brush = when {
                             glassConfig.isPaper -> Brush.verticalGradient(listOf(Color(0xFF2E251D), Color(0xFF1C1712)))
@@ -220,7 +228,7 @@ fun GlassPlayerControl(
                                 Color(0x1AFFFFFF)
                             )
                         ),
-                        shape = CircleShape
+                        shape = orbShape
                     )
                     .clickable(
                         interactionSource = playInteractionSource,
@@ -230,37 +238,25 @@ fun GlassPlayerControl(
                 contentAlignment = Alignment.Center
             ) {
                 AnimatedContent(
-                    targetState = if (isLoading) "loading" else if (isPlaying) "pause" else "play",
+                    targetState = isLoading,
                     transitionSpec = {
-                        (scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(160)))
-                            .togetherWith(scaleOut(spring(dampingRatio = Spring.DampingRatioNoBouncy)) + fadeOut(tween(140)))
+                        (scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(tween(150)))
+                            .togetherWith(scaleOut(spring(dampingRatio = Spring.DampingRatioNoBouncy)) + fadeOut(tween(120)))
                     },
-                    label = "play_pause_switch"
-                ) { state ->
-                    when (state) {
-                        "loading" -> {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(28.dp),
-                                color = Color.White,
-                                strokeWidth = 2.5.dp
-                            )
-                        }
-                        "pause" -> {
-                            Icon(
-                                imageVector = Icons.Filled.Pause,
-                                contentDescription = "Pause",
-                                tint = Color.White,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                        else -> {
-                            Icon(
-                                imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = "Play",
-                                tint = Color.White,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
+                    label = "play_loading_switch"
+                ) { loading ->
+                    if (loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            color = Color.White,
+                            strokeWidth = 2.5.dp
+                        )
+                    } else {
+                        MorphingPlayPauseIcon(
+                            isPlaying = isPlaying,
+                            tint = Color.White,
+                            modifier = Modifier.size(32.dp)
+                        )
                     }
                 }
             }

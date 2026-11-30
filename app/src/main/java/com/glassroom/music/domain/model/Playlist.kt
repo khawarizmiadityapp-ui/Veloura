@@ -1,5 +1,8 @@
 package com.glassroom.music.domain.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class Playlist(
     val id: String,
     val name: String,
@@ -14,6 +17,7 @@ data class Playlist(
         get() = source.equals("spotify", ignoreCase = true)
 }
 
+@Immutable
 data class PlaylistWithTracks(
     val playlist: Playlist,
     val tracks: List<Track>

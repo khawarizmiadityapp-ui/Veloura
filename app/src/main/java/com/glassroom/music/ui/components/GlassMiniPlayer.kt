@@ -155,11 +155,28 @@ fun GlassMiniPlayer(
         label = "mini_next_scale"
     )
 
-    // Artwork Shared Element modifier with fluid coordinated spring
+    // Artwork & Metadata Shared Element modifiers with fluid coordinated spring
     val artworkSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
         with(sharedTransitionScope) {
             Modifier.sharedElement(
                 state = rememberSharedContentState(key = "track_artwork"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = { _, _ ->
+                    spring(
+                        dampingRatio = 0.86f,
+                        stiffness = 380f
+                    )
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
+
+    val titleSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = "track_title_block"),
                 animatedVisibilityScope = animatedVisibilityScope,
                 boundsTransform = { _, _ ->
                     spring(
@@ -251,12 +268,19 @@ fun GlassMiniPlayer(
                         label = "mini_artwork_crossfade"
                     ) { thumb ->
                         if (thumb.isNotBlank()) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(LocalContext.current)
+                            val context = LocalContext.current
+                            val cacheKey = track.id.ifBlank { thumb }
+                            val imageRequest = remember(cacheKey, thumb) {
+                                ImageRequest.Builder(context)
                                     .data(thumb)
+                                    .size(192, 192)
                                     .crossfade(true)
-                                    .memoryCacheKey(track.id.ifBlank { thumb })
-                                    .build(),
+                                    .memoryCacheKey("${cacheKey}_sm")
+                                    .diskCacheKey(cacheKey)
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = imageRequest,
                                 contentDescription = track.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -281,7 +305,9 @@ fun GlassMiniPlayer(
                         (slideInVertically(animationSpec = tween(260)) { height -> height / 2 } + fadeIn(tween(260)))
                             .togetherWith(slideOutVertically(animationSpec = tween(200)) { height -> -height / 2 } + fadeOut(tween(200)))
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(titleSharedModifier),
                     label = "mini_player_text_anim"
                 ) { (title, artist) ->
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -331,36 +357,24 @@ fun GlassMiniPlayer(
                     contentAlignment = Alignment.Center
                 ) {
                     AnimatedContent(
-                        targetState = if (isLoading) "loading" else if (isPlaying) "pause" else "play",
+                        targetState = isLoading,
                         transitionSpec = {
-                            scaleIn(tween(200)) + fadeIn() togetherWith scaleOut(tween(150)) + fadeOut()
+                            scaleIn(tween(180)) + fadeIn() togetherWith scaleOut(tween(140)) + fadeOut()
                         },
                         label = "mini_play_anim"
-                    ) { state ->
-                        when (state) {
-                            "loading" -> {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = Color.White,
-                                    strokeWidth = 2.dp
-                                )
-                            }
-                            "pause" -> {
-                                Icon(
-                                    imageVector = Icons.Filled.Pause,
-                                    contentDescription = "Pause",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            else -> {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = "Play",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                    ) { loading ->
+                        if (loading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            MorphingPlayPauseIcon(
+                                isPlaying = isPlaying,
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
                     }
                 }

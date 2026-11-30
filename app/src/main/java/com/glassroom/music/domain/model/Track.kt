@@ -1,5 +1,8 @@
 package com.glassroom.music.domain.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class Track(
     val id: String,
     val title: String,

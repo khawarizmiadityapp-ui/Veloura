@@ -175,34 +175,55 @@ fun GlassroomApp(
                 isActive = !isFullPlayerExpanded
             )
 
-            // Main Navigation Content with fluid directional transitions
+            // Main Navigation Content with directional tab-aware transitions
+            fun tabIndexForRoute(route: String?): Int = when (route) {
+                Screen.Home.route -> 0
+                Screen.Search.route -> 1
+                Screen.Library.route -> 2
+                Screen.Playlists.route -> 3
+                Screen.Settings.route -> 4
+                else -> -1
+            }
+
             NavHost(
                 navController = navController,
                 startDestination = Screen.Home.route,
                 modifier = Modifier.fillMaxSize(),
                 enterTransition = {
+                    val fromIdx = tabIndexForRoute(initialState.destination.route)
+                    val toIdx = tabIndexForRoute(targetState.destination.route)
+                    val dir = if (fromIdx >= 0 && toIdx >= 0 && toIdx < fromIdx) -1 else 1
                     slideInHorizontally(
-                        initialOffsetX = { it / 8 },
+                        initialOffsetX = { dir * (it / 7) },
+                        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
+                    ) + scaleIn(
+                        initialScale = 0.985f,
                         animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
-                    ) + fadeIn(tween(200))
+                    ) + fadeIn(tween(210))
                 },
                 exitTransition = {
+                    val fromIdx = tabIndexForRoute(initialState.destination.route)
+                    val toIdx = tabIndexForRoute(targetState.destination.route)
+                    val dir = if (fromIdx >= 0 && toIdx >= 0 && toIdx < fromIdx) 1 else -1
                     slideOutHorizontally(
-                        targetOffsetX = { -it / 8 },
-                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                    ) + fadeOut(tween(180))
+                        targetOffsetX = { dir * (it / 7) },
+                        animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing)
+                    ) + fadeOut(tween(170))
                 },
                 popEnterTransition = {
                     slideInHorizontally(
-                        initialOffsetX = { -it / 8 },
+                        initialOffsetX = { -it / 6 },
                         animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                    ) + scaleIn(
+                        initialScale = 0.985f,
+                        animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing)
                     ) + fadeIn(tween(200))
                 },
                 popExitTransition = {
                     slideOutHorizontally(
-                        targetOffsetX = { it / 8 },
-                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                    ) + fadeOut(tween(180))
+                        targetOffsetX = { it / 6 },
+                        animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing)
+                    ) + fadeOut(tween(170))
                 }
             ) {
                 composable(Screen.Home.route) {
@@ -346,9 +367,12 @@ fun GlassroomApp(
                     visible = currentTrack != null && !isFullPlayerExpanded,
                     enter = slideInVertically(
                         initialOffsetY = { it },
-                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f)
+                        animationSpec = spring(dampingRatio = 0.84f, stiffness = 380f)
                     ) + fadeIn(tween(220)),
-                    exit = fadeOut(tween(160))
+                    exit = scaleOut(
+                        targetScale = 0.96f,
+                        animationSpec = tween(170, easing = FastOutSlowInEasing)
+                    ) + fadeOut(tween(160))
                 ) {
                     currentTrack?.let { track ->
                         GlassMiniPlayer(
@@ -388,17 +412,23 @@ fun GlassroomApp(
                 }
             }
 
-            // Animated Full Screen Music Player Overlay with Shared Element transition
+            // Animated Full Screen Music Player Overlay with Shared Element & fluid expansion
             AnimatedVisibility(
                 visible = isFullPlayerExpanded,
                 enter = slideInVertically(
-                    initialOffsetY = { it },
+                    initialOffsetY = { (it * 0.22f).toInt() },
+                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 360f)
+                ) + scaleIn(
+                    initialScale = 0.96f,
                     animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f)
                 ) + fadeIn(tween(220)),
                 exit = slideOutVertically(
-                    targetOffsetY = { it },
-                    animationSpec = spring(dampingRatio = 0.90f, stiffness = 380f)
-                ) + fadeOut(tween(200))
+                    targetOffsetY = { (it * 0.28f).toInt() },
+                    animationSpec = spring(dampingRatio = 0.90f, stiffness = 420f)
+                ) + scaleOut(
+                    targetScale = 0.96f,
+                    animationSpec = tween(190, easing = FastOutSlowInEasing)
+                ) + fadeOut(tween(190))
             ) {
                 FullPlayerScreen(
                     playerManager = playerManager,

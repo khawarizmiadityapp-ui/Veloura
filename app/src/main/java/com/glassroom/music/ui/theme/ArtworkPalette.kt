@@ -26,6 +26,7 @@ import kotlin.math.min
  * Ambient color palette derived from artwork or track characteristics,
  * optimized for 60/120fps smooth glass refraction without expensive per-frame blurs.
  */
+@Immutable
 data class ArtworkColors(
     val primary: Color,
     val secondary: Color,

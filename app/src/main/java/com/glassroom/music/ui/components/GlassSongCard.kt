@@ -129,12 +129,19 @@ fun GlassSongCard(
                 contentAlignment = Alignment.Center
             ) {
                 if (track.thumbnail.isNotBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
+                    val context = LocalContext.current
+                    val cacheKey = track.id.ifBlank { track.thumbnail }
+                    val imageRequest = remember(cacheKey, track.thumbnail) {
+                        ImageRequest.Builder(context)
                             .data(track.thumbnail)
+                            .size(192, 192)
                             .crossfade(true)
-                            .memoryCacheKey(track.id.ifBlank { track.thumbnail })
-                            .build(),
+                            .memoryCacheKey("${cacheKey}_sm")
+                            .diskCacheKey(cacheKey)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = imageRequest,
                         contentDescription = track.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -250,11 +257,11 @@ fun GlassSongCard(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = if (track.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = "Favorite",
-                        tint = heartColor,
-                        modifier = Modifier.size(18.dp)
+                    AnimatedFavoriteHeart(
+                        isFavorite = track.isFavorite,
+                        activeColor = glassConfig.heartActive,
+                        inactiveColor = glassConfig.textTertiary,
+                        iconSize = 18.dp
                     )
                 }
             }

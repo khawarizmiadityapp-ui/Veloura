@@ -88,12 +88,19 @@ fun GlassPlaylistCard(
             contentAlignment = Alignment.Center
         ) {
             if (playlist.artwork.isNotBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
+                val context = LocalContext.current
+                val cacheKey = playlist.id.ifBlank { playlist.artwork }
+                val imageRequest = remember(cacheKey, playlist.artwork) {
+                    ImageRequest.Builder(context)
                         .data(playlist.artwork)
+                        .size(360, 360)
                         .crossfade(true)
-                        .memoryCacheKey(playlist.id.ifBlank { playlist.artwork })
-                        .build(),
+                        .memoryCacheKey("${cacheKey}_md")
+                        .diskCacheKey(cacheKey)
+                        .build()
+                }
+                AsyncImage(
+                    model = imageRequest,
                     contentDescription = playlist.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

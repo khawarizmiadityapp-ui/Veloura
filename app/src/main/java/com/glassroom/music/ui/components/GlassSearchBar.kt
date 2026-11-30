@@ -1,5 +1,15 @@
 package com.glassroom.music.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,9 +30,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,6 +93,28 @@ fun GlassSearchBar(
     onSearch: () -> Unit = {}
 ) {
     val glassConfig = LocalGlassConfig.current
+    var isFocused by remember { mutableStateOf(false) }
+
+    val focusScale by animateFloatAsState(
+        targetValue = if (isFocused) 1.015f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "search_focus_scale"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (isFocused) 1.1f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "search_icon_scale"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (isFocused) glassConfig.accentPrimary else glassConfig.textSecondary,
+        animationSpec = tween(220),
+        label = "search_icon_tint"
+    )
+    val focusElevation by animateDpAsState(
+        targetValue = if (isFocused) 12.dp else if (glassConfig.isPaper) 3.dp else 6.dp,
+        animationSpec = tween(220),
+        label = "search_elevation"
+    )
 
     val clickModifier = if (onClick != null || readOnly) {
         Modifier.clickable(
@@ -96,17 +130,30 @@ fun GlassSearchBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = focusScale
+                scaleY = focusScale
+            }
             .shadow(
-                elevation = if (glassConfig.isPaper) 3.dp else 6.dp,
+                elevation = focusElevation,
                 shape = RoundedCornerShape(24.dp),
-                ambientColor = glassConfig.shadowAmbient,
-                spotColor = glassConfig.shadowSpot
+                ambientColor = if (isFocused) glassConfig.accentPrimary.copy(alpha = 0.3f) else glassConfig.shadowAmbient,
+                spotColor = if (isFocused) glassConfig.accentPrimary.copy(alpha = 0.25f) else glassConfig.shadowSpot
             )
             .clip(RoundedCornerShape(24.dp))
             .background(brush = glassConfig.miniPlayerBrush)
             .border(
-                width = 1.dp,
-                brush = glassConfig.borderBrush,
+                width = if (isFocused) 1.4.dp else 1.dp,
+                brush = if (isFocused) {
+                    Brush.horizontalGradient(
+                        listOf(
+                            glassConfig.accentPrimary.copy(alpha = 0.75f),
+                            glassConfig.accentSecondary.copy(alpha = 0.65f)
+                        )
+                    )
+                } else {
+                    glassConfig.borderBrush
+                },
                 shape = RoundedCornerShape(24.dp)
             )
             .then(clickModifier)
@@ -119,8 +166,13 @@ fun GlassSearchBar(
             Icon(
                 imageVector = Icons.Filled.Search,
                 contentDescription = null,
-                tint = glassConfig.textSecondary,
-                modifier = Modifier.size(20.dp)
+                tint = iconTint,
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
             )
             Spacer(modifier = Modifier.width(12.dp))
             Box(modifier = Modifier.weight(1f)) {
@@ -143,14 +195,20 @@ fun GlassSearchBar(
                         onValueChange = onQueryChange,
                         singleLine = true,
                         textStyle = GlassTypography.bodyLarge.copy(color = glassConfig.textPrimary),
-                        cursorBrush = SolidColor(glassConfig.textPrimary),
+                        cursorBrush = SolidColor(glassConfig.accentPrimary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { isFocused = it.isFocused }
                     )
                 }
             }
-            if (!readOnly && onClick == null && query.isNotEmpty()) {
+            AnimatedVisibility(
+                visible = !readOnly && onClick == null && query.isNotEmpty(),
+                enter = scaleIn(initialScale = 0.7f) + fadeIn(tween(150)),
+                exit = scaleOut(targetScale = 0.7f) + fadeOut(tween(120))
+            ) {
                 Icon(
                     imageVector = Icons.Filled.Close,
                     contentDescription = "Clear",

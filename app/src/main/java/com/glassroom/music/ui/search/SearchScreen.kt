@@ -361,7 +361,8 @@ private fun SearchTrackList(
                 isPlaying = currentPlayingTrack?.id == track.id && isPlaying,
                 onClick = { onTrackClick(track, tracks) },
                 onFavoriteClick = { onFavoriteClick(track) },
-                onMoreClick = { onMoreClick(track) }
+                onMoreClick = { onMoreClick(track) },
+                modifier = Modifier.animateItem()
             )
         }
     }
