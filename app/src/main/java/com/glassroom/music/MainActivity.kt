@@ -17,9 +17,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import com.glassroom.music.ui.GlassroomApp
+import com.glassroom.music.ui.overlay.FloatingPlayerService
 import com.glassroom.music.ui.theme.GlassroomTheme
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        // Hide floating mini player while Veloura is in foreground
+        FloatingPlayerService.hide(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            val app = application as? GlassroomApplication
+            val container = app?.container
+            val overlayEnabled = container?.preferencesManager?.isFloatingOverlayEnabledSync() == true
+            val hasActiveTrack = container?.playerManager?.currentTrack?.value != null
+            val isCurrentlyPlaying = container?.playerManager?.isPlaying?.value == true
+            if (overlayEnabled && hasActiveTrack && isCurrentlyPlaying && FloatingPlayerService.canDrawOverlays(this)) {
+                FloatingPlayerService.show(this)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

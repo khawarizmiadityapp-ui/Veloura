@@ -1,5 +1,9 @@
 package com.glassroom.music.ui.settings
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,14 +25,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.glassroom.music.data.local.OfflineAudioManager
 import com.glassroom.music.data.local.PreferencesManager
 import com.glassroom.music.data.remote.NetworkClient
 import com.glassroom.music.ui.components.*
 import com.glassroom.music.ui.home.SectionHeader
+import com.glassroom.music.ui.overlay.FloatingPlayerService
 import com.glassroom.music.ui.theme.*
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -47,6 +56,29 @@ fun SettingsScreen(
     val backendUrl by preferencesManager.backendUrlFlow.collectAsState(initial = NetworkClient.DEFAULT_BASE_URL)
     val isGapless by preferencesManager.gaplessFlow.collectAsState(initial = true)
     val isAutoplay by preferencesManager.autoplayFlow.collectAsState(initial = true)
+    val isFloatingOverlay by preferencesManager.floatingOverlayEnabledFlow.collectAsState(initial = false)
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var pendingEnableOverlay by remember { mutableStateOf(false) }
+    var hasOverlayPermission by remember { mutableStateOf(FloatingPlayerService.canDrawOverlays(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val granted = FloatingPlayerService.canDrawOverlays(context)
+                hasOverlayPermission = granted
+                if (pendingEnableOverlay && granted) {
+                    pendingEnableOverlay = false
+                    coroutineScope.launch {
+                        preferencesManager.setFloatingOverlayEnabled(true)
+                        onShowMessage?.invoke("Floating Mini Player aktif! Keluar dari Veloura saat musik diputar.")
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val glassIntensity by preferencesManager.glassIntensityFlow.collectAsState(initial = 0.75f)
     val downloadedIds by (offlineAudioManager?.downloadedTrackIds ?: flowOf(emptySet<String>()))
@@ -338,6 +370,48 @@ fun SettingsScreen(
                             checked = isAutoplay,
                             onCheckedChange = {
                                 coroutineScope.launch { preferencesManager.setAutoplay(it) }
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        SettingToggleRow(
+                            icon = Icons.Filled.PictureInPictureAlt,
+                            title = "Floating Mini Player (Liquid Glass)",
+                            subtitle = if (hasOverlayPermission) {
+                                "Tampilkan mini player kaca mengambang (2 mode) saat di luar aplikasi"
+                            } else {
+                                "Butuh izin 'Tampilkan di atas aplikasi lain' untuk muncul di luar Veloura"
+                            },
+                            checked = isFloatingOverlay && hasOverlayPermission,
+                            onCheckedChange = { enabled ->
+                                if (enabled) {
+                                    if (FloatingPlayerService.canDrawOverlays(context)) {
+                                        hasOverlayPermission = true
+                                        coroutineScope.launch {
+                                            preferencesManager.setFloatingOverlayEnabled(true)
+                                        }
+                                        onShowMessage?.invoke("Floating Mini Player aktif! Keluar dari Veloura saat musik diputar.")
+                                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                        pendingEnableOverlay = true
+                                        onShowMessage?.invoke("Aktifkan izin 'Tampilkan di atas aplikasi lain' untuk Veloura")
+                                        try {
+                                            val intent = Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:${context.packageName}")
+                                            ).apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            context.startActivity(intent)
+                                        } catch (_: Exception) {
+                                            onShowMessage?.invoke("Buka Setelan HP > Aplikasi > Veloura > Tampilkan di atas aplikasi lain")
+                                        }
+                                    }
+                                } else {
+                                    pendingEnableOverlay = false
+                                    FloatingPlayerService.hide(context)
+                                    coroutineScope.launch {
+                                        preferencesManager.setFloatingOverlayEnabled(false)
+                                    }
+                                }
                             }
                         )
                     }

@@ -34,6 +34,7 @@ class PreferencesManager(private val context: Context) {
         val KEY_CUSTOM_SERVER_SELECTED = booleanPreferencesKey("custom_server_selected")
         val KEY_GAPLESS = booleanPreferencesKey("gapless_playback")
         val KEY_AUTOPLAY = booleanPreferencesKey("autoplay")
+        val KEY_FLOATING_OVERLAY = booleanPreferencesKey("floating_overlay_enabled")
         val KEY_SHUFFLE = booleanPreferencesKey("shuffle_state")
         val KEY_REPEAT = stringPreferencesKey("repeat_mode")
         val KEY_GLASS_INTENSITY = floatPreferencesKey("glass_intensity")
@@ -103,6 +104,16 @@ class PreferencesManager(private val context: Context) {
         prefs[KEY_AUTOPLAY] ?: true
     }
 
+    val floatingOverlayEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        val enabled = prefs[KEY_FLOATING_OVERLAY] ?: false
+        fastSyncPrefs.edit().putBoolean("cached_floating_overlay", enabled).apply()
+        enabled
+    }
+
+    fun isFloatingOverlayEnabledSync(): Boolean {
+        return fastSyncPrefs.getBoolean("cached_floating_overlay", false)
+    }
+
     val shuffleFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[KEY_SHUFFLE] ?: false
     }
@@ -151,6 +162,13 @@ class PreferencesManager(private val context: Context) {
     suspend fun setAutoplay(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_AUTOPLAY] = enabled
+        }
+    }
+
+    suspend fun setFloatingOverlayEnabled(enabled: Boolean) {
+        fastSyncPrefs.edit().putBoolean("cached_floating_overlay", enabled).apply()
+        context.dataStore.edit { prefs ->
+            prefs[KEY_FLOATING_OVERLAY] = enabled
         }
     }
 
