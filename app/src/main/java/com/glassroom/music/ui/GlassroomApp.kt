@@ -93,6 +93,16 @@ fun GlassroomApp(
     val context = LocalContext.current
 
     fun navigateToTopLevelRoute(route: String) {
+        if (route == Screen.Home.route) {
+            val popped = navController.popBackStack(Screen.Home.route, inclusive = false)
+            if (!popped) {
+                navController.navigate(Screen.Home.route) {
+                    popUpTo(navController.graph.startDestinationId) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+            return
+        }
         navController.navigate(route) {
             popUpTo(Screen.Home.route) { saveState = true }
             launchSingleTop = true
@@ -239,7 +249,7 @@ fun GlassroomApp(
                             navController.navigate(Screen.PlaylistDetail.createRoute(playlist.id))
                         },
                         onNavigateToSearch = {
-                            navController.navigate(Screen.Search.route)
+                            navigateToTopLevelRoute(Screen.Search.route)
                         },
                         currentPlayingTrack = currentTrack,
                         isPlaying = isPlaying,
