@@ -1,142 +1,152 @@
-# Veloura — White Transparent Glassroom Music Player
+# Veloura — Liquid Glassroom Music Player
 
-**Veloura** adalah aplikasi Android pemutar musik modern premium yang mengusung identitas visual **“White Transparent Glassroom”**: serba putih, transparan, elegan, minimalis, soft blur, glassmorphism, animasi halus, dan memiliki kedalaman visual yang terasa seperti kaca.
+**Veloura** adalah aplikasi pemutar musik Android modern yang mengusung identitas visual **“Liquid Glassroom”** — memadukan estetika kaca transparan yang halus, animasi berbasis fisika 60/120fps, palet warna dinamis mengikuti sampul album, serta mesin audio hybrid yang stabil bahkan saat bermain game di latar belakang.
 
-Dibangun 100% menggunakan **Kotlin + Jetpack Compose** (tanpa XML layout), **Material 3**, **Android Media3 (ExoPlayer + MediaSession)**, serta arsitektur **Clean Architecture / MVVM**.
+Dibangun 100% menggunakan **Kotlin + Jetpack Compose** (tanpa XML layout), **Material 3**, **Android Media3 (ExoPlayer + MediaSession)**, dan arsitektur **Clean Architecture / MVVM** (`minSdk 24` – `targetSdk 35`).
 
 ---
 
-## 💎 Identitas Visual & Glassroom Design System
+## ✨ Fitur Utama
 
-Aplikasi didesain dengan tema utama **WHITE GLASSROOM**:
-- **Background Utama**: Soft white / off-white misty gradient (`#F9FAFD` ➔ `#EFF3F8` ➔ `#E8EEF5`).
-- **Glass Cards & Surfaces**: Lapisan putih semi-transparan dengan border highlight halus 1dp (`#99FFFFFF`), soft drop shadows, dan rounded corners 20–32dp.
-- **Glass Components**:
-  - `GlassCard`: Card berlapis transparan dengan frosted gradient & bayangan lembut.
-  - `GlassButton`: Tombol frosted dengan animasi interaksi sentuh.
-  - `GlassIconButton`: Circular glass button untuk aksi cepat.
-  - `GlassBottomBar`: Floating glass bottom bar melayang di atas navigasi bawah.
-  - `GlassTopBar`: Header transparan dengan greeting dinamis sesuai waktu (*"Good morning"*, *"Good evening"*).
-  - `GlassSearchBar`: Search input frosted dengan clear button & live debounce.
-  - `GlassChip`: Filter kategori transparan.
-  - `GlassDialog`: Modal pop-up kaca untuk import Spotify & buat playlist baru.
-  - `GlassSheet` (`QueueSheet`): Bottom sheet transparan untuk antrean putar musik.
-  - `GlassSlider`: Seekbar progress audio ramping dengan format timestamp menit & detik.
-  - `GlassMiniPlayer`: Persistent floating player di atas bottom navigation dengan progress line bawah dan dukungan swipe-up / tap untuk ekspansi.
-  - `GlassPlayerControl`: Kontrol playback lengkap (Shuffle, Previous, Play/Pause circle dengan animasi, Next, Repeat).
-  - `GlassPlaylistCard`: Card playlist dengan badge *Spotify Import*.
-  - `GlassSongCard`: List item lagu dengan artwork, judul, artis, durasi, dan tombol toggle favorit interaktif.
-  - `GlassSkeleton`: Placeholder loading bersinar shimmer kaca saat memuat data.
+### 1. Identitas Visual & Tema Adaptif
+- **4 Mode Tema**: **Light Glass**, **Dark Glass**, **Paper (Kertas)**, dan **Otomatis** mengikuti sistem.
+- **Transparansi Kaca Veloura (`25% – 95%`)**: Slider real-time dengan preset cepat (*Bening 35%*, *Buram 75%*, *Pekat 95%*) dan pratinjau langsung di menu Setelan.
+- **Glass Aurora & Dynamic Album Artwork**: Latar belakang aurora mengalir lembut yang mengekstrak dan menyesuaikan palet warna secara otomatis dari sampul album lagu yang sedang diputar.
+
+### 2. Floating Mini Player (Liquid Glass Overlay di Luar Aplikasi)
+- Muncul otomatis mengambang saat keluar dari Veloura dalam keadaan lagu diputar (dapat diaktifkan/nonaktifkan di **Setelan → Pemutaran**).
+- **Real-Time Background Blur (Android 12+)**: Menggunakan `FLAG_BLUR_BEHIND` (`WindowManager`) untuk efek kaca buram yang benar-benar memburamkan layar di belakangnya.
+- **2 Mode Tampilan**:
+  - **Mode Ringkas**: Kartu kaca transparan berisi judul, artis, seek bar real-time yang bisa digeser, dan kontrol Prev / Play-Pause / Next.
+  - **Mode Lengkap**: Artwork kotak besar, judul & artis, tombol Favorit, progress bar dengan waktu berjalan & sisa waktu, kontrol transport, serta **slider Volume media sistem** langsung.
+- Bebas digeser ke mana saja di layar; ketuk judul atau artwork untuk langsung kembali ke Veloura.
+
+### 3. Sistem Animasi & Interaksi (Motion Experience)
+- **Essential Motion**: Transisi halaman directional, Shared Element Transition (artwork, judul, artis) saat membuka Full Player, `MorphingPlayPauseIcon` (Canvas vector morph), dan `AnimatedFavoriteHeart` dengan efek *shockwave & sparkle burst*.
+- **Signature Experience**: Floating Artwork dengan efek *3D swipe tilt* untuk berpindah lagu, `SonicLineVisualizer` gelombang harmonik ganda, serta **GlassBottomBar** yang mendukung *press-and-drag scrubbing* dengan liquid glass pill yang meluncur mengikuti jari.
+- **Advanced Interaction**:
+  - Gesture **double-tap** (`-10d` kiri, `+10d` kanan, Like tengah) di Full Player.
+  - **Queue Drag & Drop** langsung di `QueueSheet` untuk mengatur urutan antrean.
+  - **Library & Playlist Card Motion**: Animasi *fade + slide-up* bertahap (*stagger*), efek *scale* ringan pada artwork saat disentuh, dan efek *visual lift* pada card yang dipilih.
+
+### 4. Lirik Sinkron Editorial (`GlassLyricsView`)
+- Tipografi editorial tebal dan bersih (tanpa kotak/badge berlebihan) dengan hierarki opacity jelas antara baris yang sudah lewat, baris aktif, dan baris berikutnya.
+- Efek *fade-out* halus di ujung atas & bawah, auto-scroll terpusat, serta **ketuk baris lirik untuk langsung melompat** ke detik tersebut.
+- Mengambil lirik sinkron (LRC) & lirik polos secara gratis langsung dari **LRCLIB** tanpa API key.
+
+### 5. Playlist, Rekomendasi & Penyimpanan Offline
+- **Impor & Sinkronisasi Spotify**: Tempel tautan playlist Spotify untuk mencocokkan dan mengimpor lagu ke Veloura, lengkap dengan tombol sinkronisasi ulang.
+- **Lagu yang Direkomendasikan**: Bagian rekomendasi ala Spotify di bagian bawah halaman detail playlist berdasarkan artis di dalam playlist, dilengkapi tombol **`+ Tambah`** instan dan **`Segarkan`**.
+- **Mode Offline**: Unduh lagu tunggal atau *batch download* seluruh isi playlist ke penyimpanan internal HP agar tetap bisa diputar tanpa internet.
+- **Sleep Timer**: Jadwalkan jeda otomatis berdasarkan durasi menit atau berhenti setelah lagu saat ini selesai.
 
 ---
 
 ## ⚡ Arsitektur Audio & Stream Resolution (Hybrid Engine)
 
-Veloura menggunakan pendekatan **Hybrid Stream Resolution** yang andal untuk memastikan musik selalu dapat diputar tanpa hambatan:
+Veloura menggunakan pendekatan **Hybrid Stream Resolution** untuk memastikan audio cepat dimulai, stabil, dan bebas blokir:
 
-```
+```text
 [Veloura Android App]
    ├── 1. Primary: On-Device YouTube Engine (InnerTube API - ANDROID_VR)
-   │      └── Langsung menggunakan IP HP pengguna (Bebas blokir Cloud / Anti-Bot)
+   │      └── Menggunakan koneksi langsung HP pengguna (bebas blokir IP Cloud / Anti-Bot)
    │
-   └── 2. Fallback: Backend Service (https://veloura.sentinelofc.web.id/ / backend/server.py / Vercel Cloud)
-          └── Fallback stream, rekomendasi lagu, dan sinkronisasi playlist
+   └── 2. Fallback: Backend Service (https://veloura.sentinelofc.web.id/ / backend/server.py)
+          └── Pencarian, rekomendasi lagu, impor playlist Spotify, dan cadangan stream URL
 ```
 
-### 1. On-Device YouTube Stream Resolution (Bebas Blokir Cloud IP)
-- **Bypass Bot Check**: Menghindari pemblokiran IP datacenter cloud (*"Sign in to confirm you're not a bot"*) dengan menyelesaikan stream langsung dari HP pengguna.
-- **InnerTube API (`ANDROID_VR`)**: Menyamar sebagai client Android VR resmi untuk mendapatkan direct stream URL (`googlevideo.com` itag 140 / AAC 128 kbps) tanpa perlu signature deciphering.
-- **Auto-Search**: Jika track berasal dari Spotify atau track ID tidak valid/unplayable, aplikasi otomatis mencari video audio terbaik via YouTube Search API.
-- **ExoPlayer Compatibility**: Menggunakan User-Agent Oculus VR pada `DefaultHttpDataSource` agar terhindar dari error `HTTP 403 Forbidden`.
+### Optimasi Pemutaran Latar Belakang, Gaming & Anti-Stutter
+- **Gapless Pre-Queueing di ExoPlayer**: Lagu berikutnya dipersiapkan langsung ke ExoPlayer (`addMediaItem` + `onMediaItemTransition`) dengan `C.WAKE_MODE_NETWORK` dan `transitionWakeLock`, sehingga transisi lagu ke-1 → ke-2 tetap mulus tanpa kehilangan AudioFocus atau terhenti saat bermain game di layar depan.
+- **Audio-Optimized Buffering**: Menggunakan custom `DefaultLoadControl` (`minBufferMs = 30s`, `maxBufferMs = 90s`, `bufferForPlaybackMs = 1.5s`, `bufferForPlaybackAfterRebufferMs = 3s`) dengan penundaan pre-queue lagu berikutnya hingga lagu aktif stabil (`>= 8 detik`) agar tidak berebut bandwidth.
+- **Audio Focus & Noisy Handling**: Otomatis menjeda saat earphone/headset terlepas atau panggilan telepon masuk.
 
-### 2. On-Device Synced Lyrics (LRCLIB)
-- Mengambil lirik sinkron (*synced lyrics / LRC*) dan lirik polos (*plain lyrics*) secara otomatis langsung dari database publik **LRCLIB**.
-- 100% gratis tanpa memerlukan API key atau akun berbayar.
+### Endpoint Backend (Opsional / Self-Host)
+Backend Python (`backend/server.py`) berjalan sebagai server produksi default di `https://veloura.sentinelofc.web.id/` dan juga dapat dijalankan secara lokal:
+- `GET /api/health` — Status kesehatan server.
+- `GET /api/search?q={query}&category={songs}` — Pencarian lagu.
+- `GET /api/track/{id}` — Detail metadata track.
+- `GET /api/stream/{id}` — Ekstraksi audio stream URL cadangan.
+- `GET /api/recommendations` — Rekomendasi lagu populer, made for you, dan trending.
+- `POST /api/spotify/import` — Membaca metadata playlist dari URL Spotify.
 
-### 3. Backend Service & Fallback Engine
-Backend Python (`backend/server.py`) berjalan sebagai server produksi utama di `https://veloura.sentinelofc.web.id/` (dan cadangan di Vercel/lokal) sebagai penyedia pencarian, metadata, lirik, dan secondary fallback:
-- `GET /api/health` ➔ Status kesehatan backend.
-- `GET /api/search?q={query}&category={songs}` ➔ Pencarian audio melalui `ytsearch15:{query}`.
-- `GET /api/track/{id}` ➔ Metadata detail track.
-- `GET /api/stream/{id}` ➔ Ekstraksi audio stream URL cadangan.
-- `GET /api/recommendations` ➔ Rekomendasi lagu populer, made for you, dan trending.
-- `POST /api/spotify/import` ➔ Menerima URL playlist Spotify dan membaca metadata track.
-
-#### Menjalankan Backend (Opsional):
+Menjalankan backend secara lokal:
 ```bash
 python backend/server.py
 ```
-Backend berjalan pada port `5000` (`http://localhost:5000` atau `http://10.0.2.2:5000` untuk Android Emulator). URL backend dapat dikonfigurasi langsung dari menu **Settings** di dalam aplikasi.
+URL server dapat diubah atau direset kapan saja lewat menu **Setelan** di dalam aplikasi.
 
 ---
 
-## 🏛️ Arsitektur Aplikasi
+## 🏛️ Struktur Proyek
 
-```
+```text
 com.glassroom.music
 ├── data
 │   ├── local
 │   │   ├── GlassroomDbHelper.kt      (SQLite Open Helper + reactive invalidation signals)
 │   │   ├── LocalDataSource.kt        (CRUD Playlist, PlaylistTrack, Track, Favorites, History)
-│   │   └── PreferencesManager.kt     (DataStore Preferences: theme, audio, backend URL)
+│   │   ├── OfflineAudioManager.kt    (Download & manajemen penyimpanan audio offline)
+│   │   └── PreferencesManager.kt     (DataStore: tema, transparansi, overlay, sesi putar, server URL)
 │   ├── remote
-│   │   ├── MusicApiService.kt        (Retrofit Endpoints)
+│   │   ├── MusicApiService.kt        (Retrofit endpoints)
 │   │   ├── NetworkClient.kt          (Dynamic base URL Retrofit & OkHttp)
 │   │   └── dto/NetworkDto.kt         (DTO Models)
 │   └── repository
-│       ├── MusicRepositoryImpl.kt    (On-device stream resolution, remote search, Spotify import, lyrics)
-│       └── PlaylistRepositoryImpl.kt (Manajemen playlist & favorit lokal)
+│       ├── MusicRepositoryImpl.kt    (On-device stream resolution, search, Spotify import, LRCLIB)
+│       └── PlaylistRepositoryImpl.kt (Manajemen playlist, reorder, & favorit lokal)
 │
 ├── domain
-│   ├── model
-│   │   ├── Track.kt                  (Domain Track model)
-│   │   ├── Playlist.kt               (Playlist & PlaylistWithTracks)
-│   │   ├── SpotifyImportState.kt     (Progress import: Reading, Matching, Complete)
-│   │   └── MusicSource.kt            (Abstraction layer sumber audio)
-│   └── repository
-│       ├── MusicRepository.kt
-│       └── PlaylistRepository.kt
+│   ├── model                         (@Immutable Track, Playlist, Lyrics, SpotifyImportState, MusicSource)
+│   └── repository                    (MusicRepository, PlaylistRepository)
 │
 ├── playback
-│   ├── MusicService.kt               (Android Media3 MediaSessionService + Foreground Notification)
-│   └── PlayerManager.kt              (ExoPlayer controller, Oculus VR User-Agent, queue, shuffle, repeat)
+│   ├── MusicService.kt               (Media3 MediaSessionService + Foreground Notification)
+│   └── PlayerManager.kt              (ExoPlayer, custom LoadControl, gapless pre-queue, sleep timer)
 │
 ├── ui
-│   ├── components/                   (Reusable Glassroom Compose Components)
-│   ├── theme/                        (Color, Type, Theme tokens)
-│   ├── navigation/                   (Screen navigation routes)
+│   ├── components/                   (GlassCard, GlassBottomBar, GlassSongCard, GlassPlaylistCard,
+│   │                                  MotionPrimitives, VelouraBackdrop, GlassSlider, dll.)
+│   ├── overlay/                      (FloatingPlayerService — Liquid Glass Overlay 2 Mode)
+│   ├── theme/                        (Color, Type, Theme tokens, ArtworkPalette)
+│   ├── navigation/                   (Screen routes)
 │   ├── home/                         (HomeScreen + HomeViewModel)
 │   ├── search/                       (SearchScreen + SearchViewModel)
 │   ├── library/                      (LibraryScreen + LibraryViewModel)
-│   ├── playlist/                     (PlaylistsScreen + PlaylistDetailScreen + PlaylistViewModel)
-│   ├── player/                       (FullPlayerScreen)
-│   ├── queue/                        (QueueSheet)
+│   ├── playlist/                     (PlaylistsScreen, PlaylistDetailScreen, PlaylistViewModel)
+│   ├── player/                       (FullPlayerScreen, GlassLyricsView)
+│   ├── queue/                        (QueueSheet dengan Drag & Drop)
 │   ├── settings/                     (SettingsScreen)
-│   └── GlassroomApp.kt               (Root NavHost, Floating MiniPlayer, Animated FullPlayer)
+│   └── GlassroomApp.kt               (Root NavHost, Shared Element Transitions, Mini & Full Player)
 │
 ├── di
-│   └── GlassroomContainer.kt         (Singleton container injects Repositories & Player)
+│   └── GlassroomContainer.kt         (Dependency container singleton)
 │
-└── GlassroomApplication.kt           (App entry point & Coil disk cache setup)
+├── MainActivity.kt                   (Edge-to-edge host, lifecycle auto-show/hide Floating Overlay)
+└── GlassroomApplication.kt           (App entry point & Coil RGB565 disk/memory cache)
 ```
 
 ---
 
-## 🎧 Media Playback (Android Media3 / ExoPlayer)
+## 🚀 Performa & Optimasi Release
 
-1. **Background Playback**: Dilayani oleh `MusicService` (`MediaSessionService`) yang dideklarasikan dengan `foregroundServiceType="mediaPlayback"`.
-2. **Audio Focus & Noisy Event**: Otomatis menjeda saat earphone/headset dicabut atau ada panggilan telepon masuk.
-3. **Android Media Notification & Lock Screen**: Terhubung langsung dengan `MediaSession`.
-4. **Queue & Controls**: Shuffle, Repeat (Off, All, One), Skip Next, Skip Previous, Seek scrubbing halus via `GlassSlider`.
+- **Compose Stability**: Model domain dan konfigurasi tema ditandai `@Immutable`, dengan caching `Brush` untuk meminimalkan recomposition.
+- **Optimasi Artwork**: Coil menggunakan `RGB_565` dengan ukuran decode eksplisit dan cache memori/disk terpisah.
+- **R8 Minification & Resource Shrinking**: Build release mengaktifkan `isMinifyEnabled = true` dan `isShrinkResources = true` dengan aturan ProGuard khusus Media3, Retrofit, Gson, dan Coil.
 
 ---
 
-
 ## 📦 Build & Instalasi
 
-Untuk mengompilasi APK debug:
+### Build APK Release (Direkomendasikan — Teroptimasi R8)
 ```bash
-.\gradlew assembleDebug
+.\gradlew.bat assembleRelease
+```
+Output APK berada di:
+`app/build/outputs/apk/release/app-release.apk`
+
+### Build APK Debug
+```bash
+.\gradlew.bat assembleDebug
 ```
 Output APK berada di:
 `app/build/outputs/apk/debug/app-debug.apk`
