@@ -1,5 +1,11 @@
 # Veloura — Liquid Glassroom Music Player
 
+[![Download Veloura APK](https://img.shields.io/badge/Download-Veloura%20APK-10B981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/khawarizmiadityapp-ui/Veloura/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/khawarizmiadityapp-ui/Veloura?style=for-the-badge&color=0EA5E9&label=Version)](https://github.com/khawarizmiadityapp-ui/Veloura/releases/latest)
+[![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/khawarizmiadityapp-ui/Veloura/releases/latest)
+
+> **Ingin langsung mencoba di HP Android?** Klik tombol **Download Veloura APK** di atas (atau buka halaman [Releases](https://github.com/khawarizmiadityapp-ui/Veloura/releases/latest)), unduh `app-release.apk` di bagian **Assets**, lalu install di perangkat Android (minimal Android 7.0 / API 24).
+
 **Veloura** adalah aplikasi pemutar musik Android modern yang mengusung identitas visual **“Liquid Glassroom”** — memadukan estetika kaca transparan yang halus, animasi berbasis fisika 60/120fps, palet warna dinamis mengikuti sampul album, serta mesin audio hybrid yang stabil bahkan saat bermain game di latar belakang.
 
 Dibangun 100% menggunakan **Kotlin + Jetpack Compose** (tanpa XML layout), **Material 3**, **Android Media3 (ExoPlayer + MediaSession)**, dan arsitektur **Clean Architecture / MVVM** (`minSdk 24` – `targetSdk 35`).
