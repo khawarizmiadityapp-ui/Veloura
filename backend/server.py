@@ -52,7 +52,7 @@ _CACHE_TABLE_MAP = {
 }
 
 def get_db_connection():
-    if pymysql is None or os.environ.get("VERCEL"):
+    if pymysql is None or os.environ.get("VERCEL") or not DB_USER or not DB_PASSWORD:
         return None
     try:
         return pymysql.connect(
