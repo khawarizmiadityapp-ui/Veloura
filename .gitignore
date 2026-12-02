@@ -15,3 +15,8 @@
 local.properties
 __pycache__/
 *.py[cod]
+
+# Never commit Android signing keys or local signing configuration.
+*.jks
+*.keystore
+keystore.properties
