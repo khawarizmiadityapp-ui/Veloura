@@ -790,7 +790,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (glassConfig.isPaper) "Versi 1.0.0 • Edisi Kertas" else "Versi 1.0.0 • Edisi Kaca",
+                            text = if (glassConfig.isPaper) "Versi 1.1.0 • Edisi Kertas" else "Versi 1.1.0 • Edisi Kaca",
                             style = GlassTypography.labelSmall,
                             color = glassConfig.textTertiary
                         )
