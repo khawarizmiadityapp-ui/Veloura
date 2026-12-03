@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,8 +48,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -439,6 +444,95 @@ fun FullPlayerScreen(
                             )
                         }
                     }
+                }
+            } else if (showLyrics) {
+                // Immersive Full-Height Lyrics Mode with full playback & utility controls
+                val lyricsPosMs by playerManager.currentPosition.collectAsState()
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp, vertical = if (isCompactHeight) 10.dp else 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    FullPlayerTopBar(
+                        albumName = activeTrack.album,
+                        showLyrics = true,
+                        onCollapse = triggerCollapse,
+                        onToggleLyrics = { showLyrics = false },
+                        onOpenQueue = { showQueueSheet = true },
+                        modifier = swipeDownModifier
+                    )
+
+                    FullPlayerErrorBanner(
+                        errorMessage = playbackError,
+                        onDismiss = { playerManager.clearPlaybackError() }
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Compact Frosted Glass Track Card
+                    LyricsTrackHeaderCard(
+                        track = activeTrack,
+                        isFavorite = isFavorite,
+                        onToggleFavorite = onToggleFavorite,
+                        onBackToArtwork = { showLyrics = false },
+                        modifier = swipeDownModifier
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Full-height floating centered luminous lyrics
+                    GlassLyricsView(
+                        lyrics = lyrics,
+                        isLoading = isLyricsLoading,
+                        currentPositionMs = lyricsPosMs,
+                        onSeek = { playerManager.seekTo(it) },
+                        onRetry = { playerManager.fetchLyrics(activeTrack) },
+                        isPlaying = isPlaying,
+                        containerHeight = null,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    FullPlayerSliderSection(
+                        trackId = activeTrack.id,
+                        currentPositionFlow = playerManager.currentPosition,
+                        durationFlow = playerManager.duration,
+                        onSeek = { playerManager.seekTo(it) }
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    GlassPlayerControl(
+                        isPlaying = isPlaying,
+                        isShuffle = isShuffle,
+                        repeatMode = repeatMode,
+                        isLoading = isLoading,
+                        onPlayPause = { playerManager.togglePlayPause() },
+                        onPrevious = { playerManager.skipPrevious() },
+                        onNext = { playerManager.skipNext() },
+                        onToggleShuffle = { playerManager.toggleShuffle() },
+                        onToggleRepeat = { playerManager.toggleRepeat() }
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    FullPlayerUtilityPills(
+                        sleepTimerRemainingMs = sleepTimerRemainingMs,
+                        sleepStopAfterTrack = sleepStopAfterTrack,
+                        isTrackDownloaded = isTrackDownloaded,
+                        isTrackDownloading = isTrackDownloading,
+                        showOfflineOption = onToggleOfflineDownload != null,
+                        onOpenSleepTimer = { showSleepTimerDialog = true },
+                        onToggleOfflineDownload = { onToggleOfflineDownload?.invoke(activeTrack) },
+                        onShareTrack = handleShareTrack
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
             } else {
                 val artworkSize = (maxHeight * 0.34f).coerceIn(180.dp, 268.dp)
@@ -1336,6 +1430,115 @@ private fun SleepTimerDialog(
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun LyricsTrackHeaderCard(
+    track: Track,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onBackToArtwork: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glassConfig = LocalGlassConfig.current
+    val context = LocalContext.current
+    val imageRequest = remember(track.id, track.thumbnail) {
+        if (track.thumbnail.isNotBlank()) {
+            ImageRequest.Builder(context)
+                .data(track.thumbnail)
+                .size(160, 160)
+                .crossfade(true)
+                .memoryCacheKey("${track.id}_sm")
+                .diskCacheKey(track.id)
+                .build()
+        } else {
+            null
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(brush = glassConfig.cardBrush)
+            .border(1.dp, glassConfig.borderBrush, RoundedCornerShape(20.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onBackToArtwork
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(glassConfig.placeholderBrush)
+                .border(0.8.dp, glassConfig.borderBrush, RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (imageRequest != null) {
+                AsyncImage(
+                    model = imageRequest,
+                    contentDescription = track.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.MusicNote,
+                    contentDescription = null,
+                    tint = glassConfig.textSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = GlassTypography.titleMedium.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = glassConfig.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(1.dp))
+            Text(
+                text = track.artist,
+                style = GlassTypography.bodyMedium.copy(fontSize = 12.5.sp),
+                color = glassConfig.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onToggleFavorite
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            AnimatedFavoriteHeart(
+                isFavorite = isFavorite,
+                activeColor = glassConfig.heartActive,
+                inactiveColor = glassConfig.textSecondary,
+                iconSize = 20.dp
+            )
         }
     }
 }

@@ -75,6 +75,7 @@ class MusicService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        playerManagerRef?.flushAnalyticsCheckpoint()
         val player = mediaSession?.player
         val isTransitioning = playerManagerRef?.isLoading?.value == true
         if (!isTransitioning && (player == null || !player.playWhenReady || player.mediaItemCount == 0 || player.playbackState == androidx.media3.common.Player.STATE_ENDED)) {
@@ -83,6 +84,7 @@ class MusicService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        playerManagerRef?.flushAnalyticsCheckpoint()
         mediaSession?.run {
             removeSession(this)
             release()

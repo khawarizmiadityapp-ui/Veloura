@@ -6,10 +6,13 @@ import com.glassroom.music.data.local.LocalDataSource
 import com.glassroom.music.data.local.OfflineAudioManager
 import com.glassroom.music.data.local.PreferencesManager
 import com.glassroom.music.data.remote.NetworkClient
+import com.glassroom.music.data.repository.ListeningInsightsRepositoryImpl
 import com.glassroom.music.data.repository.MusicRepositoryImpl
 import com.glassroom.music.data.repository.PlaylistRepositoryImpl
+import com.glassroom.music.domain.repository.ListeningInsightsRepository
 import com.glassroom.music.domain.repository.MusicRepository
 import com.glassroom.music.domain.repository.PlaylistRepository
+import com.glassroom.music.playback.PlaybackSessionTracker
 import com.glassroom.music.playback.PlayerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,13 +26,16 @@ class GlassroomContainer(context: Context) {
 
     val musicRepository: MusicRepository = MusicRepositoryImpl(localDataSource)
     val playlistRepository: PlaylistRepository = PlaylistRepositoryImpl(localDataSource)
+    val listeningInsightsRepository: ListeningInsightsRepository = ListeningInsightsRepositoryImpl(localDataSource)
+    val playbackSessionTracker = PlaybackSessionTracker(listeningInsightsRepository)
 
     val playerManager = PlayerManager(
         context = context,
         musicRepository = musicRepository,
         playlistRepository = playlistRepository,
         preferencesManager = preferencesManager,
-        offlineAudioManager = offlineAudioManager
+        offlineAudioManager = offlineAudioManager,
+        sessionTracker = playbackSessionTracker
     )
 
     init {

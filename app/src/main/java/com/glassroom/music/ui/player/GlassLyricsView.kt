@@ -2,7 +2,6 @@ package com.glassroom.music.ui.player
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -11,7 +10,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
@@ -23,11 +21,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -37,6 +39,7 @@ import com.glassroom.music.domain.model.Lyrics
 import com.glassroom.music.ui.components.GlassButton
 import com.glassroom.music.ui.theme.GlassTypography
 import com.glassroom.music.ui.theme.LocalGlassConfig
+import kotlin.math.abs
 
 @Composable
 fun GlassLyricsView(
@@ -47,31 +50,46 @@ fun GlassLyricsView(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = true,
-    containerHeight: Dp = 350.dp
+    containerHeight: Dp? = 350.dp
 ) {
     val glassConfig = LocalGlassConfig.current
 
     val fadeEdgeBrush = remember {
         Brush.verticalGradient(
             0.0f to Color.Transparent,
-            0.12f to Color.Black,
-            0.85f to Color.Black,
+            0.16f to Color.Black,
+            0.82f to Color.Black,
             1.0f to Color.Transparent
         )
     }
 
-    Box(
-        modifier = modifier
+    val activeGlowShadow = remember(glassConfig.isDark, glassConfig.accentPrimary) {
+        if (glassConfig.isDark) {
+            Shadow(
+                color = Color.White.copy(alpha = 0.72f),
+                offset = Offset.Zero,
+                blurRadius = 24f
+            )
+        } else {
+            Shadow(
+                color = glassConfig.accentPrimary.copy(alpha = 0.34f),
+                offset = Offset.Zero,
+                blurRadius = 16f
+            )
+        }
+    }
+
+    val sizeModifier = if (containerHeight != null) {
+        modifier
             .fillMaxWidth()
             .height(containerHeight)
-            .clip(RoundedCornerShape(28.dp))
-            .background(brush = glassConfig.cardBrush)
-            .border(
-                width = 1.dp,
-                brush = glassConfig.borderBrush,
-                shape = RoundedCornerShape(28.dp)
-            )
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+    } else {
+        modifier.fillMaxWidth()
+    }
+
+    Box(
+        modifier = sizeModifier.padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
         when {
             isLoading -> {
@@ -81,9 +99,9 @@ fun GlassLyricsView(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(34.dp),
                         color = glassConfig.accentPrimary,
-                        strokeWidth = 2.8.dp
+                        strokeWidth = 2.6.dp
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
@@ -137,6 +155,7 @@ fun GlassLyricsView(
 
             lyrics.isSynced && lyrics.lines.isNotEmpty() -> {
                 val listState = rememberLazyListState()
+                val leadingContextLines = if (containerHeight == null) 3 else 2
 
                 val activeLineIndex = remember(lyrics.lines, currentPositionMs) {
                     val idx = lyrics.lines.indexOfLast { it.timestampMs <= currentPositionMs }
@@ -146,7 +165,7 @@ fun GlassLyricsView(
                 LaunchedEffect(activeLineIndex) {
                     if (activeLineIndex in lyrics.lines.indices) {
                         listState.animateScrollToItem(
-                            index = (activeLineIndex - 2).coerceAtLeast(0),
+                            index = (activeLineIndex - leadingContextLines).coerceAtLeast(0),
                             scrollOffset = 0
                         )
                     }
@@ -164,8 +183,9 @@ fun GlassLyricsView(
                                 blendMode = BlendMode.DstIn
                             )
                         },
-                    contentPadding = PaddingValues(top = 28.dp, bottom = 72.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    contentPadding = PaddingValues(top = 48.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     itemsIndexed(
                         items = lyrics.lines,
@@ -173,43 +193,55 @@ fun GlassLyricsView(
                     ) { index, line ->
                         val isActive = index == activeLineIndex
                         val isPast = index < activeLineIndex
+                        val distance = abs(index - activeLineIndex)
 
                         val targetAlpha = when {
                             isActive -> 1.0f
-                            isPast -> if (glassConfig.isDark) 0.28f else 0.30f
-                            else -> if (glassConfig.isDark) 0.56f else 0.52f
+                            isPast -> when (distance) {
+                                1 -> if (glassConfig.isDark) 0.28f else 0.30f
+                                2 -> if (glassConfig.isDark) 0.18f else 0.22f
+                                else -> if (glassConfig.isDark) 0.12f else 0.16f
+                            }
+                            else -> when (distance) {
+                                1 -> if (glassConfig.isDark) 0.52f else 0.48f
+                                2 -> if (glassConfig.isDark) 0.38f else 0.36f
+                                else -> if (glassConfig.isDark) 0.26f else 0.24f
+                            }
                         }
 
                         val animatedAlpha by animateFloatAsState(
                             targetValue = targetAlpha,
-                            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
                             label = "lyric_alpha"
                         )
 
                         val animatedScale by animateFloatAsState(
-                            targetValue = if (isActive) 1.02f else 0.98f,
+                            targetValue = if (isActive) 1.05f else 0.96f,
                             animationSpec = spring(
-                                dampingRatio = 0.82f,
-                                stiffness = 360f
+                                dampingRatio = 0.80f,
+                                stiffness = 340f
                             ),
                             label = "lyric_scale"
                         )
 
                         Text(
                             text = line.text,
-                            color = glassConfig.textPrimary,
-                            fontSize = 21.sp,
-                            fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
-                            lineHeight = 29.sp,
-                            letterSpacing = (-0.3).sp,
-                            textAlign = TextAlign.Start,
+                            style = TextStyle(
+                                color = if (isActive && glassConfig.isDark) Color.White else glassConfig.textPrimary,
+                                fontSize = if (isActive) 19.5.sp else 16.5.sp,
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                lineHeight = if (isActive) 27.sp else 23.sp,
+                                letterSpacing = if (isActive) (-0.2).sp else 0.sp,
+                                textAlign = TextAlign.Center,
+                                shadow = if (isActive) activeGlowShadow else null
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .graphicsLayer {
                                     alpha = animatedAlpha
                                     scaleX = animatedScale
                                     scaleY = animatedScale
-                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                                    transformOrigin = TransformOrigin.Center
                                 }
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -217,7 +249,7 @@ fun GlassLyricsView(
                                 ) {
                                     onSeek(line.timestampMs)
                                 }
-                                .padding(vertical = 2.dp)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -237,15 +269,16 @@ fun GlassLyricsView(
                             )
                         }
                         .verticalScroll(scrollState)
-                        .padding(vertical = 22.dp)
+                        .padding(horizontal = 10.dp, vertical = 36.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         text = lyrics.plainLyrics ?: "",
-                        color = glassConfig.textPrimary.copy(alpha = 0.88f),
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 30.sp,
-                        letterSpacing = (-0.2).sp
+                        color = glassConfig.textPrimary.copy(alpha = 0.85f),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 28.sp,
+                        textAlign = TextAlign.Center
                     )
                 }
             }

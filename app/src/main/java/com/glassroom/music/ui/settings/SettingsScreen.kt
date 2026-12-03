@@ -790,7 +790,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (glassConfig.isPaper) "Versi 1.0.0 • Edisi Kertas" else "Versi 1.0.0 • Edisi Kaca",
+                            text = if (glassConfig.isPaper) "Versi 1.1.0 • Edisi Kertas" else "Versi 1.1.0 • Edisi Kaca",
                             style = GlassTypography.labelSmall,
                             color = glassConfig.textTertiary
                         )
@@ -799,6 +799,31 @@ fun SettingsScreen(
                             text = "Dibangun dengan Kotlin, Jetpack Compose, Material 3, Android Media3 ExoPlayer, dan ekstraksi audio YouTube.",
                             style = GlassTypography.bodyMedium,
                             color = glassConfig.textSecondary,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.55f)
+                                .height(1.dp)
+                                .background(glassConfig.borderSubtle)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "PEMBUAT APLIKASI",
+                            style = GlassTypography.labelSmall.copy(
+                                letterSpacing = 1.2.sp,
+                                fontSize = 10.sp
+                            ),
+                            color = glassConfig.textTertiary
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Khawarizmi Aditya Pratama Putra",
+                            style = GlassTypography.titleMedium.copy(
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                            ),
+                            color = glassConfig.textPrimary,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     }

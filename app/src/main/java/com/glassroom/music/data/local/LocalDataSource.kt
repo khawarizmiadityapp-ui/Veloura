@@ -3,6 +3,7 @@ package com.glassroom.music.data.local
 import android.content.ContentValues
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import com.glassroom.music.domain.model.PlayEvent
 import com.glassroom.music.domain.model.Playlist
 import com.glassroom.music.domain.model.PlaylistWithTracks
 import com.glassroom.music.domain.model.Track
@@ -414,6 +415,150 @@ class LocalDataSource(private val dbHelper: GlassroomDbHelper) {
         }
         db.insertWithOnConflict(GlassroomDbHelper.TABLE_HISTORY, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
         dbHelper.notifyHistoryChanged()
+    }
+
+    // PLAY EVENTS (LOCAL LISTENING INSIGHTS)
+    val insightsVersionFlow: Flow<Long>
+        get() = dbHelper.insightsVersion
+
+    suspend fun insertPlayEvent(event: PlayEvent): Long = withContext(Dispatchers.IO) {
+        val db = dbHelper.writableDatabase
+        val cv = ContentValues().apply {
+            put("track_id", event.trackId)
+            put("title", event.title)
+            put("artist", event.artist)
+            put("artwork_uri", event.artworkUri)
+            put("started_at", event.startedAt)
+            put("listened_duration_ms", event.listenedDurationMs.coerceAtLeast(0L))
+            put("track_duration_ms", event.trackDurationMs.coerceAtLeast(0L))
+            put("completed", if (event.completed) 1 else 0)
+            put("finalized", if (event.finalized) 1 else 0)
+            put("created_at", event.createdAt)
+        }
+        val rowId = db.insert(GlassroomDbHelper.TABLE_PLAY_EVENTS, null, cv)
+        if (rowId > 0L) {
+            dbHelper.notifyInsightsChanged()
+        }
+        rowId
+    }
+
+    suspend fun updatePlayEventProgress(
+        eventId: Long,
+        listenedDurationMs: Long,
+        trackDurationMs: Long,
+        completed: Boolean,
+        finalized: Boolean
+    ) = withContext(Dispatchers.IO) {
+        if (eventId <= 0L) return@withContext
+        val db = dbHelper.writableDatabase
+        val cv = ContentValues().apply {
+            put("listened_duration_ms", listenedDurationMs.coerceAtLeast(0L))
+            if (trackDurationMs > 0L) {
+                put("track_duration_ms", trackDurationMs)
+            }
+            put("completed", if (completed) 1 else 0)
+            put("finalized", if (finalized) 1 else 0)
+        }
+        val updated = db.update(
+            GlassroomDbHelper.TABLE_PLAY_EVENTS,
+            cv,
+            "id = ?",
+            arrayOf(eventId.toString())
+        )
+        if (updated > 0) {
+            dbHelper.notifyInsightsChanged()
+        }
+    }
+
+    suspend fun deletePlayEvent(eventId: Long) = withContext(Dispatchers.IO) {
+        if (eventId <= 0L) return@withContext
+        val db = dbHelper.writableDatabase
+        val deleted = db.delete(
+            GlassroomDbHelper.TABLE_PLAY_EVENTS,
+            "id = ?",
+            arrayOf(eventId.toString())
+        )
+        if (deleted > 0) {
+            dbHelper.notifyInsightsChanged()
+        }
+    }
+
+    /**
+     * Safely finalizes sessions left open after an unexpected process termination:
+     * - Sessions with accumulated listening duration > 0 are preserved and marked finalized.
+     * - Empty 0ms orphan rows are cleaned up.
+     */
+    suspend fun recoverInterruptedPlayEvents() = withContext(Dispatchers.IO) {
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        var changed = false
+        try {
+            val deleted = db.delete(
+                GlassroomDbHelper.TABLE_PLAY_EVENTS,
+                "finalized = 0 AND listened_duration_ms <= 0",
+                null
+            )
+            val cv = ContentValues().apply { put("finalized", 1) }
+            val updated = db.update(
+                GlassroomDbHelper.TABLE_PLAY_EVENTS,
+                cv,
+                "finalized = 0 AND listened_duration_ms > 0",
+                null
+            )
+            changed = deleted > 0 || updated > 0
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (changed) {
+            dbHelper.notifyInsightsChanged()
+        }
+    }
+
+    suspend fun getAllPlayEvents(): List<PlayEvent> = withContext(Dispatchers.IO) {
+        val db = dbHelper.readableDatabase
+        val list = mutableListOf<PlayEvent>()
+        val cursor = db.query(
+            GlassroomDbHelper.TABLE_PLAY_EVENTS,
+            null,
+            "listened_duration_ms > 0",
+            null,
+            null,
+            null,
+            "started_at DESC"
+        )
+        cursor.use { c ->
+            val idxId = c.getColumnIndexOrThrow("id")
+            val idxTrackId = c.getColumnIndexOrThrow("track_id")
+            val idxTitle = c.getColumnIndexOrThrow("title")
+            val idxArtist = c.getColumnIndexOrThrow("artist")
+            val idxArtwork = c.getColumnIndexOrThrow("artwork_uri")
+            val idxStartedAt = c.getColumnIndexOrThrow("started_at")
+            val idxListened = c.getColumnIndexOrThrow("listened_duration_ms")
+            val idxTrackDur = c.getColumnIndexOrThrow("track_duration_ms")
+            val idxCompleted = c.getColumnIndexOrThrow("completed")
+            val idxFinalized = c.getColumnIndexOrThrow("finalized")
+            val idxCreatedAt = c.getColumnIndexOrThrow("created_at")
+
+            while (c.moveToNext()) {
+                list.add(
+                    PlayEvent(
+                        id = c.getLong(idxId),
+                        trackId = c.getString(idxTrackId),
+                        title = c.getString(idxTitle),
+                        artist = c.getString(idxArtist),
+                        artworkUri = c.getString(idxArtwork) ?: "",
+                        startedAt = c.getLong(idxStartedAt),
+                        listenedDurationMs = c.getLong(idxListened),
+                        trackDurationMs = c.getLong(idxTrackDur),
+                        completed = c.getInt(idxCompleted) == 1,
+                        finalized = c.getInt(idxFinalized) == 1,
+                        createdAt = c.getLong(idxCreatedAt)
+                    )
+                )
+            }
+        }
+        list
     }
 
     private fun mapCursorToTrack(c: Cursor): Track {
