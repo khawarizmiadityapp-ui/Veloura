@@ -37,6 +37,8 @@ import com.glassroom.music.ui.components.TrackOptionsSheet
 import com.glassroom.music.ui.components.shareTrack
 import com.glassroom.music.ui.home.HomeScreen
 import com.glassroom.music.ui.home.HomeViewModel
+import com.glassroom.music.ui.insights.ListeningInsightsScreen
+import com.glassroom.music.ui.insights.ListeningInsightsViewModel
 import com.glassroom.music.ui.library.LibraryScreen
 import com.glassroom.music.ui.library.LibraryViewModel
 import com.glassroom.music.ui.navigation.Screen
@@ -256,7 +258,12 @@ fun GlassroomApp(
                         onTrackMoreClick = { track ->
                             selectedTrackOptions = track to null
                         },
-                        onNavigateToOffline = ::navigateToOfflineLibrary
+                        onNavigateToOffline = ::navigateToOfflineLibrary,
+                        onNavigateToInsights = {
+                            navController.navigate(Screen.ListeningInsights.route) {
+                                launchSingleTop = true
+                            }
+                        }
                     )
                 }
 
@@ -307,7 +314,12 @@ fun GlassroomApp(
                             selectedTrackOptions = track to null
                         },
                         requestedTab = pendingLibraryTab,
-                        onRequestedTabConsumed = { pendingLibraryTab = null }
+                        onRequestedTabConsumed = { pendingLibraryTab = null },
+                        onNavigateToInsights = {
+                            navController.navigate(Screen.ListeningInsights.route) {
+                                launchSingleTop = true
+                            }
+                        }
                     )
                 }
 
@@ -358,6 +370,19 @@ fun GlassroomApp(
                         onOpenOfflineLibrary = ::navigateToOfflineLibrary,
                         onShowMessage = { msg ->
                             actionFeedbackMessage = msg
+                        }
+                    )
+                }
+
+                composable(Screen.ListeningInsights.route) {
+                    val insightsViewModel: ListeningInsightsViewModel = viewModel {
+                        ListeningInsightsViewModel(app.container.listeningInsightsRepository)
+                    }
+                    ListeningInsightsScreen(
+                        viewModel = insightsViewModel,
+                        onBack = { navController.popBackStack() },
+                        onPlayTrack = { track, queue ->
+                            playerManager.playTrack(track, queue)
                         }
                     )
                 }

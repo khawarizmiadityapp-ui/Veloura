@@ -801,6 +801,31 @@ fun SettingsScreen(
                             color = glassConfig.textSecondary,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.55f)
+                                .height(1.dp)
+                                .background(glassConfig.borderSubtle)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "PEMBUAT APLIKASI",
+                            style = GlassTypography.labelSmall.copy(
+                                letterSpacing = 1.2.sp,
+                                fontSize = 10.sp
+                            ),
+                            color = glassConfig.textTertiary
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Khawarizmi Aditya Pratama Putra",
+                            style = GlassTypography.titleMedium.copy(
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                            ),
+                            color = glassConfig.textPrimary,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
                     }
                 }
             }

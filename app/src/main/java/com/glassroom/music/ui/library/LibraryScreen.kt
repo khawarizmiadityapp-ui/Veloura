@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
@@ -52,6 +53,7 @@ fun LibraryScreen(
     onTrackMoreClick: (Track) -> Unit = {},
     requestedTab: String? = null,
     onRequestedTabConsumed: () -> Unit = {},
+    onNavigateToInsights: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -77,7 +79,14 @@ fun LibraryScreen(
     ) {
         GlassTopBar(
             title = "Koleksi",
-            subtitle = "Musik Tersimpanmu"
+            subtitle = "Musik Tersimpanmu",
+            actions = {
+                GlassIconButton(
+                    icon = Icons.Filled.BarChart,
+                    onClick = onNavigateToInsights,
+                    contentDescription = "Listening Insights"
+                )
+            }
         )
 
         // Filter Tabs

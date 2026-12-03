@@ -48,7 +48,8 @@ class PlayerManager(
     private val musicRepository: MusicRepository,
     private val playlistRepository: PlaylistRepository,
     private val preferencesManager: PreferencesManager? = null,
-    private val offlineAudioManager: OfflineAudioManager? = null
+    private val offlineAudioManager: OfflineAudioManager? = null,
+    private val sessionTracker: PlaybackSessionTracker? = null
 ) {
     private val scope = CoroutineScope(Dispatchers.Main + Job())
 
@@ -298,6 +299,11 @@ class PlayerManager(
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
             _isPlaying.value = playing
+            sessionTracker?.onIsPlayingChanged(
+                track = _currentTrack.value,
+                isPlaying = playing,
+                knownDurationMs = _duration.value
+            )
             if (playing) {
                 startProgressTracker()
             } else {
@@ -306,6 +312,18 @@ class PlayerManager(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                sessionTracker?.finalizeCurrentSession(markCompleted = true)
+                val repeatingTrack = _currentTrack.value
+                if (repeatingTrack != null && exoPlayer.isPlaying) {
+                    sessionTracker?.onIsPlayingChanged(
+                        track = repeatingTrack,
+                        isPlaying = true,
+                        knownDurationMs = _duration.value
+                    )
+                }
+                return
+            }
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
             val transitionedId = mediaItem?.mediaId ?: return
             val targetIndex = queuedNextQueueIndex
@@ -313,6 +331,9 @@ class PlayerManager(
             if (targetIndex == null || targetTrack == null || targetTrack.id != transitionedId) {
                 return
             }
+
+            // Finalize completed session for the previous track before switching to the new track
+            sessionTracker?.finalizeCurrentSession(markCompleted = true)
 
             // Remove completed item(s) before current index so the active track remains at index 0
             val curExoIdx = exoPlayer.currentMediaItemIndex
@@ -330,7 +351,8 @@ class PlayerManager(
             _currentTrack.value = targetTrack
             _playbackError.value = null
             _currentPosition.value = 0L
-            _duration.value = if (targetTrack.duration > 0) targetTrack.duration * 1000L else exoPlayer.duration.coerceAtLeast(0L)
+            val targetDurMs = if (targetTrack.duration > 0) targetTrack.duration * 1000L else exoPlayer.duration.coerceAtLeast(0L)
+            _duration.value = targetDurMs
             _lyrics.value = null
 
             if (_sleepStopAfterCurrentTrack.value) {
@@ -338,6 +360,14 @@ class PlayerManager(
                 exoPlayer.pause()
                 _isPlaying.value = false
                 return
+            }
+
+            if (exoPlayer.isPlaying) {
+                sessionTracker?.onIsPlayingChanged(
+                    track = targetTrack,
+                    isPlaying = true,
+                    knownDurationMs = targetDurMs
+                )
             }
 
             fetchLyrics(targetTrack)
@@ -357,10 +387,13 @@ class PlayerManager(
                 Player.STATE_READY -> {
                     _isLoading.value = false
                     consecutiveErrorCount = 0
-                    _duration.value = exoPlayer.duration.coerceAtLeast(0L)
+                    val readyDur = exoPlayer.duration.coerceAtLeast(0L)
+                    _duration.value = readyDur
+                    sessionTracker?.onTrackDurationUpdated(_currentTrack.value?.id, readyDur)
                 }
                 Player.STATE_ENDED -> {
                     _isLoading.value = false
+                    sessionTracker?.finalizeCurrentSession(markCompleted = true)
                     handleTrackEnded()
                 }
                 Player.STATE_IDLE -> {
@@ -444,6 +477,9 @@ class PlayerManager(
                     }
                     if (++ticks % 20 == 0) {
                         persistSession()
+                    }
+                    if (ticks % 40 == 0) {
+                        sessionTracker?.checkpointActiveSession(force = false)
                     }
                 }
                 delay(250)
@@ -839,6 +875,9 @@ class PlayerManager(
         val index = _currentIndex.value
         if (index !in currentList.indices) return
 
+        // Finalize any previous track's active listening session before starting a new track
+        sessionTracker?.finalizeCurrentSession(markCompleted = false)
+
         val track = currentList[index]
         val playToken = ++currentPlayToken
         lastPrewarmedTrackId = null
@@ -1129,6 +1168,7 @@ class PlayerManager(
         _shuffleOrder.value = emptyList()
         _currentTrack.value = null
         _currentIndex.value = 0
+        sessionTracker?.finalizeCurrentSession(markCompleted = false)
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
         _isPlaying.value = false
@@ -1227,7 +1267,12 @@ class PlayerManager(
         }
     }
 
+    fun flushAnalyticsCheckpoint() {
+        sessionTracker?.checkpointActiveSession(force = true)
+    }
+
     fun release() {
+        sessionTracker?.finalizeCurrentSession(markCompleted = false)
         playJob?.cancel()
         lyricsJob?.cancel()
         progressJob?.cancel()

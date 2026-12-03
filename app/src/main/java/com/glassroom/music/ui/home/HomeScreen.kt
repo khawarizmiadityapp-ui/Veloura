@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,6 +50,7 @@ fun HomeScreen(
     isPlaying: Boolean,
     onTrackMoreClick: (Track) -> Unit = {},
     onNavigateToOffline: () -> Unit = {},
+    onNavigateToInsights: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -134,11 +136,21 @@ fun HomeScreen(
                         }
                     }
 
-                    GlassIconButton(
-                        icon = Icons.Filled.Refresh,
-                        onClick = { viewModel.loadRecommendations() },
-                        contentDescription = "Segarkan Beranda"
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GlassIconButton(
+                            icon = Icons.Filled.BarChart,
+                            onClick = onNavigateToInsights,
+                            contentDescription = "Listening Insights"
+                        )
+                        GlassIconButton(
+                            icon = Icons.Filled.Refresh,
+                            onClick = { viewModel.loadRecommendations() },
+                            contentDescription = "Segarkan Beranda"
+                        )
+                    }
                 }
             }
         }

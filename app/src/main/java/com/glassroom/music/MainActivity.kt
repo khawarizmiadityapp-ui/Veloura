@@ -32,6 +32,8 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) {
             val app = application as? GlassroomApplication
             val container = app?.container
+            // Safely persist active listening duration whenever app enters background
+            container?.playerManager?.flushAnalyticsCheckpoint()
             val overlayEnabled = container?.preferencesManager?.isFloatingOverlayEnabledSync() == true
             val hasActiveTrack = container?.playerManager?.currentTrack?.value != null
             val isCurrentlyPlaying = container?.playerManager?.isPlaying?.value == true

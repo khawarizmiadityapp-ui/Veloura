@@ -6,6 +6,7 @@ sealed class Screen(val route: String) {
     data object Library : Screen("library")
     data object Playlists : Screen("playlists")
     data object Settings : Screen("settings")
+    data object ListeningInsights : Screen("listening_insights")
     data object PlaylistDetail : Screen("playlist_detail/{playlistId}") {
         fun createRoute(playlistId: String) = "playlist_detail/$playlistId"
     }
