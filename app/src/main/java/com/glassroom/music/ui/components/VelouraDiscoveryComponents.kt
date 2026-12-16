@@ -15,17 +15,20 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NightlightRound
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -860,7 +863,7 @@ fun ExploreMoodCardsGrid(
     val moods = remember {
         listOf(
             ExploreMoodItem("Santai Malam", "Lo-Fi & Soft", "Late Night Chill", Icons.Filled.NightlightRound, Color(0xFF8B5CF6)),
-            ExploreMoodItem("Fokus Kerja", "Instrumental", "Focus Study Beats", Icons.Filled.MenuBook, Color(0xFF0EA5E9)),
+            ExploreMoodItem("Fokus Kerja", "Instrumental", "Focus Study Beats", Icons.AutoMirrored.Filled.MenuBook, Color(0xFF0EA5E9)),
             ExploreMoodItem("Olahraga", "Energi Tinggi", "Workout Pump Up", Icons.Filled.FitnessCenter, Color(0xFFEF4444)),
             ExploreMoodItem("Perjalanan", "Roadtrip Vibes", "Road Trip Songs", Icons.Filled.DirectionsCar, Color(0xFF10B981))
         )
@@ -1043,6 +1046,262 @@ fun TrendingRankedTrackCard(
                     contentDescription = "Opsi",
                     tint = glassConfig.textSecondary,
                     modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Compact Weekly Listening Insights Preview Card for HomeScreen.
+ * Replaces redundant recommendation rows with a genuinely personal local-analytics summary.
+ */
+@Composable
+fun HomeListeningInsightsCard(
+    snapshot: com.glassroom.music.domain.model.ListeningInsightsSnapshot,
+    onOpenInsights: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glassConfig = LocalGlassConfig.current
+    val context = LocalContext.current
+    val topTrack = snapshot.topTracks.firstOrNull()
+    val totalListeningText = remember(snapshot.overview.totalListeningMs) {
+        val totalSec = (snapshot.overview.totalListeningMs / 1000L).coerceAtLeast(0L)
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        when {
+            hours > 0L -> "${hours}j ${mins}m"
+            mins > 0L -> "${mins}m"
+            else -> "${secs}d"
+        }
+    }
+
+    GlassCard(
+        shape = RoundedCornerShape(22.dp),
+        elevation = 3.dp,
+        onClick = onOpenInsights,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(glassConfig.accentPrimary.copy(alpha = if (glassConfig.isDark) 0.22f else 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.BarChart,
+                            contentDescription = null,
+                            tint = glassConfig.accentPrimary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "Listening Insights",
+                            style = GlassTypography.titleMedium.copy(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = glassConfig.textPrimary
+                        )
+                        Text(
+                            text = "Ringkasan 7 hari terakhir",
+                            style = GlassTypography.labelSmall.copy(fontSize = 10.5.sp),
+                            color = glassConfig.textSecondary
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Detail",
+                        style = GlassTypography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = glassConfig.accentPrimary
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        tint = glassConfig.accentPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Compact inline metrics row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(glassConfig.inactiveTrackColor.copy(alpha = if (glassConfig.isDark) 0.28f else 0.35f))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Schedule,
+                        contentDescription = null,
+                        tint = glassConfig.accentPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Column {
+                        Text(
+                            text = totalListeningText,
+                            style = GlassTypography.titleMedium.copy(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = glassConfig.textPrimary,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "Waktu dengar",
+                            style = GlassTypography.labelSmall.copy(fontSize = 10.sp),
+                            color = glassConfig.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(glassConfig.inactiveTrackColor.copy(alpha = if (glassConfig.isDark) 0.28f else 0.35f))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = glassConfig.accentPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "${snapshot.overview.totalQualifiedPlays} putar",
+                            style = GlassTypography.titleMedium.copy(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = glassConfig.textPrimary,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "${snapshot.overview.uniqueTracks} lagu unik",
+                            style = GlassTypography.labelSmall.copy(fontSize = 10.sp),
+                            color = glassConfig.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            if (topTrack != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val thumbReq = remember(topTrack.trackId, topTrack.artworkUri) {
+                    if (topTrack.artworkUri.isNotBlank()) {
+                        ImageRequest.Builder(context)
+                            .data(topTrack.artworkUri)
+                            .size(112, 112)
+                            .crossfade(true)
+                            .memoryCacheKey("${topTrack.trackId}_ins")
+                            .build()
+                    } else null
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(glassConfig.activePillBg)
+                        .border(0.8.dp, glassConfig.borderSubtle, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(glassConfig.placeholderBrush),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (thumbReq != null) {
+                            AsyncImage(
+                                model = thumbReq,
+                                contentDescription = topTrack.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.MusicNote,
+                                contentDescription = null,
+                                tint = glassConfig.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Lagu Teratasmu Minggu Ini",
+                            style = GlassTypography.labelSmall.copy(fontSize = 10.sp),
+                            color = glassConfig.accentPrimary
+                        )
+                        Text(
+                            text = "${topTrack.title} • ${topTrack.artist}",
+                            style = GlassTypography.bodyMedium.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = glassConfig.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "${topTrack.playCount}x",
+                        style = GlassTypography.labelLarge.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = glassConfig.accentPrimary
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Putar musik untuk mulai melihat statistik dengarmu secara lokal di perangkat ini.",
+                    style = GlassTypography.labelSmall,
+                    color = glassConfig.textSecondary
                 )
             }
         }

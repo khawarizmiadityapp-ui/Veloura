@@ -313,33 +313,15 @@ fun HomeScreen(
             }
         }
 
-        // Made For You Section (Compact Glass Media Tiles with floating Play badge)
-        if (uiState.madeForYou.isNotEmpty()) {
-            item {
-                SectionHeader(
-                    title = "Untuk Kamu",
-                    subtitle = "Pilihan lagu sesuai seleramu"
+        // Weekly Listening Insights Preview Card (replaces redundant "Untuk Kamu" row)
+        item(key = "home_weekly_insights_card") {
+            Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                HomeListeningInsightsCard(
+                    snapshot = uiState.weeklyInsights,
+                    onOpenInsights = onNavigateToInsights
                 )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    itemsIndexed(
-                        items = uiState.madeForYou,
-                        key = { index, track -> "made_for_you_${track.id}_$index" }
-                    ) { _, track ->
-                        GlassMediaTileCard(
-                            title = track.title,
-                            subtitle = track.artist,
-                            artworkUrl = track.thumbnail,
-                            cacheKey = track.id,
-                            isPlaying = currentPlayingTrack?.id == track.id && isPlaying,
-                            onClick = { onTrackClick(track, uiState.madeForYou) }
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(18.dp))
             }
+            Spacer(modifier = Modifier.height(18.dp))
         }
 
         // Popular Songs Grouped Glass Panel

@@ -2,8 +2,11 @@ package com.glassroom.music.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.glassroom.music.domain.model.InsightsDateRange
+import com.glassroom.music.domain.model.ListeningInsightsSnapshot
 import com.glassroom.music.domain.model.Playlist
 import com.glassroom.music.domain.model.Track
+import com.glassroom.music.domain.repository.ListeningInsightsRepository
 import com.glassroom.music.domain.repository.MusicRepository
 import com.glassroom.music.domain.repository.PlaylistRepository
 import kotlinx.coroutines.flow.*
@@ -19,12 +22,14 @@ data class HomeUiState(
     val recentlyPlayed: List<Track> = emptyList(),
     val trending: List<Track> = emptyList(),
     val userPlaylists: List<Playlist> = emptyList(),
-    val importedPlaylists: List<Playlist> = emptyList()
+    val importedPlaylists: List<Playlist> = emptyList(),
+    val weeklyInsights: ListeningInsightsSnapshot = ListeningInsightsSnapshot()
 )
 
 class HomeViewModel(
     private val musicRepository: MusicRepository,
-    private val playlistRepository: PlaylistRepository
+    private val playlistRepository: PlaylistRepository,
+    private val listeningInsightsRepository: ListeningInsightsRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -39,6 +44,16 @@ class HomeViewModel(
         loadRecommendations()
         observePlaylists()
         observeRecentlyPlayed()
+        observeWeeklyInsights()
+    }
+
+    private fun observeWeeklyInsights() {
+        val repo = listeningInsightsRepository ?: return
+        viewModelScope.launch {
+            repo.observeInsights(InsightsDateRange.LAST_7_DAYS).collect { snapshot ->
+                _uiState.update { it.copy(weeklyInsights = snapshot) }
+            }
+        }
     }
 
     private fun applyFavorites(tracks: List<Track>, favIds: Set<String>): List<Track> {

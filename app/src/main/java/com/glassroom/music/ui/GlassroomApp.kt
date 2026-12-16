@@ -240,7 +240,11 @@ fun GlassroomApp(
             ) {
                 composable(Screen.Home.route) {
                     val homeViewModel: HomeViewModel = viewModel {
-                        HomeViewModel(app.container.musicRepository, app.container.playlistRepository)
+                        HomeViewModel(
+                            app.container.musicRepository,
+                            app.container.playlistRepository,
+                            app.container.listeningInsightsRepository
+                        )
                     }
                     HomeScreen(
                         viewModel = homeViewModel,
