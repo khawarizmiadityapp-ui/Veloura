@@ -342,11 +342,11 @@ fun HomeScreen(
             }
         }
 
-        // Recommended / Popular Grouped Glass Panel (inspired by Reference Image 1)
+        // Popular Songs Grouped Glass Panel
         if (uiState.isLoading || uiState.popularSongs.isNotEmpty()) {
             item {
                 SectionHeader(
-                    title = "Rekomendasi Untukmu",
+                    title = "Lagu Populer",
                     subtitle = "Paling sering diputar di Veloura"
                 )
             }

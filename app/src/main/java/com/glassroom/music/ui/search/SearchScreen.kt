@@ -149,10 +149,15 @@ fun SearchScreen(
             !hasAnyResults -> {
                 SearchIdleDiscoveryContent(
                     searchHistory = uiState.searchHistory,
+                    trendingTracks = uiState.trendingTracks,
+                    currentPlayingTrack = currentPlayingTrack,
+                    isPlaying = isPlaying,
                     onSelectTerm = { term ->
                         focusManager.clearFocus()
                         viewModel.selectHistoryOrSuggestion(term)
                     },
+                    onPlayTrending = handleTrackClick,
+                    onTrackMoreClick = onTrackMoreClick,
                     onRemoveHistory = viewModel::removeHistoryItem,
                     onClearHistory = viewModel::clearHistory
                 )
@@ -528,7 +533,12 @@ private fun GroupedSearchCard(
 @Composable
 private fun SearchIdleDiscoveryContent(
     searchHistory: List<String>,
+    trendingTracks: List<Track>,
+    currentPlayingTrack: Track?,
+    isPlaying: Boolean,
     onSelectTerm: (String) -> Unit,
+    onPlayTrending: (Track, List<Track>) -> Unit,
+    onTrackMoreClick: (Track) -> Unit,
     onRemoveHistory: (String) -> Unit,
     onClearHistory: () -> Unit
 ) {
@@ -552,7 +562,7 @@ private fun SearchIdleDiscoveryContent(
             }
         }
 
-        // Browse Categories Bento Grid (inspired by Reference Image 2)
+        // Browse Categories Bento Grid (with decorative orbs, icons & subtitles)
         item(key = "browse_categories_bento") {
             Spacer(modifier = Modifier.height(2.dp))
             Text(
@@ -564,6 +574,44 @@ private fun SearchIdleDiscoveryContent(
             ExploreCategoryBentoGrid(
                 onSelectCategory = onSelectTerm
             )
+        }
+
+        // Mood & Activity Frosted Glass Cards
+        item(key = "mood_cards_grid") {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Mood & Suasana",
+                style = GlassTypography.headlineMedium,
+                color = glassConfig.textPrimary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            ExploreMoodCardsGrid(
+                onSelectMood = onSelectTerm
+            )
+        }
+
+        // Trending Now Ranked List (fills Explore cleanly with playable tracks)
+        if (trendingTracks.isNotEmpty()) {
+            item(key = "explore_trending_header") {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Trending Sekarang",
+                    style = GlassTypography.headlineMedium,
+                    color = glassConfig.textPrimary
+                )
+            }
+            itemsIndexed(
+                items = trendingTracks,
+                key = { idx, track -> "explore_trend_${track.id}_$idx" }
+            ) { index, track ->
+                TrendingRankedTrackCard(
+                    rank = index + 1,
+                    track = track,
+                    isPlaying = currentPlayingTrack?.id == track.id && isPlaying,
+                    onClick = { onPlayTrending(track, trendingTracks) },
+                    onMoreClick = { onTrackMoreClick(track) }
+                )
+            }
         }
 
         if (searchHistory.isNotEmpty()) {

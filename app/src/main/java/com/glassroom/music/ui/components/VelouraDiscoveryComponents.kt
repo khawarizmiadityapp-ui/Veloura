@@ -15,10 +15,16 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.NightlightRound
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
@@ -59,11 +65,21 @@ data class HeroBannerSlide(
 @Immutable
 data class ExploreCategoryItem(
     val title: String,
+    val subtitle: String,
     val query: String,
     val startColor: Color,
     val endColor: Color,
-    val icon: ImageVector? = null,
+    val icon: ImageVector,
     val isWideBanner: Boolean = false
+)
+
+@Immutable
+data class ExploreMoodItem(
+    val title: String,
+    val subtitle: String,
+    val query: String,
+    val icon: ImageVector,
+    val tint: Color
 )
 
 /**
@@ -604,13 +620,28 @@ fun ExploreCategoryBentoGrid(
 ) {
     val topPair = remember {
         listOf(
-            ExploreCategoryItem("Pop", "Pop Hits", Color(0xFFD946EF), Color(0xFF7E22CE)),
-            ExploreCategoryItem("Electronic", "Electronic EDM", Color(0xFF06B6D4), Color(0xFF1D4ED8))
+            ExploreCategoryItem(
+                title = "Pop",
+                subtitle = "Hits & Tangga Lagu",
+                query = "Pop Hits",
+                startColor = Color(0xFFD946EF),
+                endColor = Color(0xFF7E22CE),
+                icon = Icons.Filled.MusicNote
+            ),
+            ExploreCategoryItem(
+                title = "Electronic",
+                subtitle = "Synth & Beat",
+                query = "Electronic EDM",
+                startColor = Color(0xFF06B6D4),
+                endColor = Color(0xFF1D4ED8),
+                icon = Icons.Filled.Bolt
+            )
         )
     }
     val featuredBanner = remember {
         ExploreCategoryItem(
             title = "ROCK ANTHEMS",
+            subtitle = "Gitar keras & energi klasik sepanjang masa",
             query = "Rock Anthems",
             startColor = Color(0xFFDC2626),
             endColor = Color(0xFFD97706),
@@ -620,8 +651,22 @@ fun ExploreCategoryBentoGrid(
     }
     val bottomPair = remember {
         listOf(
-            ExploreCategoryItem("Hip-Hop", "Hip Hop Hits", Color(0xFFEAB308), Color(0xFFC2410C)),
-            ExploreCategoryItem("Indie", "Indie Chill", Color(0xFF10B981), Color(0xFF0F766E))
+            ExploreCategoryItem(
+                title = "Hip-Hop",
+                subtitle = "Urban & Rap",
+                query = "Hip Hop Hits",
+                startColor = Color(0xFFEAB308),
+                endColor = Color(0xFFC2410C),
+                icon = Icons.Filled.Headphones
+            ),
+            ExploreCategoryItem(
+                title = "Indie",
+                subtitle = "Chill & Senja",
+                query = "Indie Chill",
+                startColor = Color(0xFF10B981),
+                endColor = Color(0xFF0F766E),
+                icon = Icons.Filled.Album
+            )
         )
     }
 
@@ -639,7 +684,7 @@ fun ExploreCategoryBentoGrid(
                     onClick = { onSelectCategory(cat.query) },
                     modifier = Modifier
                         .weight(1f)
-                        .height(108.dp)
+                        .height(112.dp)
                 )
             }
         }
@@ -649,7 +694,7 @@ fun ExploreCategoryBentoGrid(
             onClick = { onSelectCategory(featuredBanner.query) },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(82.dp)
+                .height(86.dp)
         )
 
         Row(
@@ -662,7 +707,7 @@ fun ExploreCategoryBentoGrid(
                     onClick = { onSelectCategory(cat.query) },
                     modifier = Modifier
                         .weight(1f)
-                        .height(108.dp)
+                        .height(112.dp)
                 )
             }
         }
@@ -682,7 +727,7 @@ private fun ExploreCategoryTile(
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "explore_cat_scale"
     )
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(22.dp)
 
     Box(
         modifier = modifier
@@ -690,52 +735,198 @@ private fun ExploreCategoryTile(
                 scaleX = scale
                 scaleY = scale
             }
+            .shadow(
+                elevation = 5.dp,
+                shape = shape,
+                ambientColor = item.endColor.copy(alpha = 0.25f),
+                spotColor = item.startColor.copy(alpha = 0.30f)
+            )
             .clip(shape)
             .background(
                 Brush.linearGradient(
                     colors = listOf(item.startColor, item.endColor)
                 )
             )
-            .border(0.9.dp, Color.White.copy(alpha = 0.26f), shape)
+            .border(1.dp, Color.White.copy(alpha = 0.32f), shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
+        // Soft decorative glass highlight orb
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 18.dp, y = (-18).dp)
+                .size(88.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.14f))
+        )
+
+        // Tilted subtle watermark icon for visual depth
+        Icon(
+            imageVector = item.icon,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = if (item.isWideBanner) 0.28f else 0.22f),
+            modifier = Modifier
+                .align(if (item.isWideBanner) Alignment.CenterEnd else Alignment.TopEnd)
+                .padding(end = 14.dp, top = if (item.isWideBanner) 0.dp else 12.dp)
+                .size(if (item.isWideBanner) 52.dp else 44.dp)
+                .graphicsLayer {
+                    rotationZ = if (item.isWideBanner) -8f else 14f
+                }
+        )
+
         if (item.isWideBanner) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            ) {
+                Text(
+                    text = item.title,
+                    style = GlassTypography.titleMedium.copy(
+                        fontSize = 17.sp,
+                        letterSpacing = 0.9.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = item.subtitle,
+                    style = GlassTypography.labelSmall.copy(fontSize = 11.5.sp),
+                    color = Color.White.copy(alpha = 0.84f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        } else {
+            // Crisp top-left glass icon badge + bottom-left editorial title & subtitle
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 14.dp, top = 12.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.20f))
+                    .border(0.7.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = item.icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 14.dp, end = 12.dp, bottom = 12.dp)
             ) {
                 Text(
                     text = item.title,
                     style = GlassTypography.titleMedium.copy(
                         fontSize = 16.sp,
-                        letterSpacing = 0.8.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.Bold
                     ),
-                    color = Color.White
+                    color = Color.White,
+                    maxLines = 1
                 )
-                Icon(
-                    imageVector = item.icon ?: Icons.Filled.Headphones,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.72f),
-                    modifier = Modifier.size(28.dp)
+                Text(
+                    text = item.subtitle,
+                    style = GlassTypography.labelSmall.copy(fontSize = 10.5.sp),
+                    color = Color.White.copy(alpha = 0.82f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-        } else {
-            Text(
-                text = item.title,
-                style = GlassTypography.titleMedium.copy(
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = Color.White,
-                modifier = Modifier.align(Alignment.BottomStart)
-            )
+        }
+    }
+}
+
+/**
+ * Compact 2x2 Frosted Glass Mood & Activity Cards for Explore/Search screen.
+ */
+@Composable
+fun ExploreMoodCardsGrid(
+    onSelectMood: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glassConfig = LocalGlassConfig.current
+    val moods = remember {
+        listOf(
+            ExploreMoodItem("Santai Malam", "Lo-Fi & Soft", "Late Night Chill", Icons.Filled.NightlightRound, Color(0xFF8B5CF6)),
+            ExploreMoodItem("Fokus Kerja", "Instrumental", "Focus Study Beats", Icons.Filled.MenuBook, Color(0xFF0EA5E9)),
+            ExploreMoodItem("Olahraga", "Energi Tinggi", "Workout Pump Up", Icons.Filled.FitnessCenter, Color(0xFFEF4444)),
+            ExploreMoodItem("Perjalanan", "Roadtrip Vibes", "Road Trip Songs", Icons.Filled.DirectionsCar, Color(0xFF10B981))
+        )
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        moods.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                pair.forEach { mood ->
+                    GlassCard(
+                        shape = RoundedCornerShape(18.dp),
+                        elevation = 2.dp,
+                        onClick = { onSelectMood(mood.query) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(mood.tint.copy(alpha = if (glassConfig.isDark) 0.24f else 0.14f))
+                                    .border(0.8.dp, mood.tint.copy(alpha = 0.35f), RoundedCornerShape(11.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = mood.icon,
+                                    contentDescription = null,
+                                    tint = mood.tint,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = mood.title,
+                                    style = GlassTypography.titleMedium.copy(
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = glassConfig.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = mood.subtitle,
+                                    style = GlassTypography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = glassConfig.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

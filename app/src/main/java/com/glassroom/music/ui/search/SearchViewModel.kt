@@ -17,6 +17,7 @@ data class SearchUiState(
     val selectedCategory: String = "Lagu",
     val isLoading: Boolean = false,
     val results: List<Track> = emptyList(),
+    val trendingTracks: List<Track> = emptyList(),
     val matchedPlaylists: List<Playlist> = emptyList(),
     val searchHistory: List<String> = emptyList(),
     val selectedArtist: String? = null,
@@ -73,6 +74,18 @@ class SearchViewModel(
         viewModelScope.launch {
             preferencesManager?.searchHistoryFlow?.collect { history ->
                 _uiState.update { it.copy(searchHistory = history) }
+            }
+        }
+        viewModelScope.launch {
+            val recs = musicRepository.getRecommendations().getOrNull()
+            val trending = recs?.get("trending").orEmpty()
+                .ifEmpty { recs?.get("popular").orEmpty() }
+                .take(5)
+            if (trending.isNotEmpty()) {
+                val favIds = favoriteIds
+                _uiState.update {
+                    it.copy(trendingTracks = trending.map { t -> t.copy(isFavorite = t.id in favIds) })
+                }
             }
         }
         viewModelScope.launch {
