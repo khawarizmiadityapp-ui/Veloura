@@ -20,6 +20,8 @@ data class SearchUiState(
     val matchedPlaylists: List<Playlist> = emptyList(),
     val searchHistory: List<String> = emptyList(),
     val selectedArtist: String? = null,
+    val selectedArtistTracks: List<Track> = emptyList(),
+    val isLoadingArtistTracks: Boolean = false,
     val selectedAlbum: String? = null,
     val errorMessage: String? = null
 )
@@ -36,6 +38,7 @@ class SearchViewModel(
 
     private val searchQueryFlow = MutableStateFlow("")
     private var searchJob: Job? = null
+    private var artistTracksJob: Job? = null
     private var suppressNextDebouncedQuery: String? = null
 
     @Volatile
@@ -51,8 +54,10 @@ class SearchViewModel(
             playlistRepository.getFavoriteTrackIds().collect { favIds ->
                 favoriteIds = favIds
                 _uiState.update { state ->
-                    if (state.results.isEmpty()) state
-                    else state.copy(results = state.results.map { it.copy(isFavorite = it.id in favIds) })
+                    state.copy(
+                        results = if (state.results.isEmpty()) state.results else state.results.map { it.copy(isFavorite = it.id in favIds) },
+                        selectedArtistTracks = if (state.selectedArtistTracks.isEmpty()) state.selectedArtistTracks else state.selectedArtistTracks.map { it.copy(isFavorite = it.id in favIds) }
+                    )
                 }
             }
         }
@@ -85,11 +90,14 @@ class SearchViewModel(
                         executeSearch(query, _uiState.value.selectedCategory)
                     } else {
                         searchJob?.cancel()
+                        artistTracksJob?.cancel()
                         _uiState.update {
                             it.copy(
                                 results = emptyList(),
                                 matchedPlaylists = emptyList(),
                                 selectedArtist = null,
+                                selectedArtistTracks = emptyList(),
+                                isLoadingArtistTracks = false,
                                 selectedAlbum = null,
                                 isLoading = false,
                                 errorMessage = null
@@ -104,10 +112,13 @@ class SearchViewModel(
         if (suppressNextDebouncedQuery != null && query.trim() != suppressNextDebouncedQuery) {
             suppressNextDebouncedQuery = null
         }
+        artistTracksJob?.cancel()
         _uiState.update {
             it.copy(
                 query = query,
                 selectedArtist = null,
+                selectedArtistTracks = emptyList(),
+                isLoadingArtistTracks = false,
                 selectedAlbum = null,
                 errorMessage = null,
                 matchedPlaylists = filterSavedPlaylists(savedPlaylists, query)
@@ -165,10 +176,13 @@ class SearchViewModel(
     }
 
     fun onCategorySelect(category: String) {
+        artistTracksJob?.cancel()
         _uiState.update {
             it.copy(
                 selectedCategory = category,
                 selectedArtist = null,
+                selectedArtistTracks = emptyList(),
+                isLoadingArtistTracks = false,
                 selectedAlbum = null
             )
         }
@@ -178,8 +192,51 @@ class SearchViewModel(
         }
     }
 
-    fun selectArtist(artist: String?) {
-        _uiState.update { it.copy(selectedArtist = artist) }
+    fun selectArtist(artist: String?, initialTracks: List<Track> = emptyList()) {
+        artistTracksJob?.cancel()
+        if (artist.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(
+                    selectedArtist = null,
+                    selectedArtistTracks = emptyList(),
+                    isLoadingArtistTracks = false
+                )
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                selectedArtist = artist,
+                selectedArtistTracks = initialTracks,
+                isLoadingArtistTracks = initialTracks.size < 6
+            )
+        }
+
+        // Enrich artist song list so tapping an artist always shows a rich catalog of their songs
+        if (initialTracks.size < 6) {
+            artistTracksJob = viewModelScope.launch {
+                val res = musicRepository.search("$artist songs", "songs")
+                if (res.isSuccess) {
+                    val favIds = favoriteIds
+                    val fetched = filterTracksForCategory(res.getOrNull().orEmpty(), "Lagu")
+                        .map { it.copy(isFavorite = it.id in favIds) }
+                    val merged = (initialTracks + fetched).distinctBy { it.id }
+                    _uiState.update { state ->
+                        if (state.selectedArtist == artist) {
+                            state.copy(
+                                selectedArtistTracks = merged,
+                                isLoadingArtistTracks = false
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                } else {
+                    _uiState.update { it.copy(isLoadingArtistTracks = false) }
+                }
+            }
+        }
     }
 
     fun selectAlbum(album: String?) {
@@ -207,6 +264,7 @@ class SearchViewModel(
     private fun buildCategoryQuery(rawQuery: String, category: String): String {
         val q = rawQuery.trim()
         return when (category) {
+            "Artis" -> if (q.contains("song", ignoreCase = true) || q.contains("lagu", ignoreCase = true)) q else "$q songs"
             "Album" -> if (q.contains("album", ignoreCase = true)) q else "$q full album"
             "Playlist" -> if (q.contains("playlist", ignoreCase = true) || q.contains("mix", ignoreCase = true)) q else "$q playlist mix"
             else -> q
@@ -214,8 +272,8 @@ class SearchViewModel(
     }
 
     private fun filterTracksForCategory(tracks: List<Track>, category: String): List<Track> {
-        if (category != "Lagu") return tracks
-        val normalSongs = tracks.filter { it.duration <= 720 }
+        if (category != "Lagu" && category != "Artis") return tracks
+        val normalSongs = tracks.filter { it.duration == 0 || it.duration <= 720 }
         return if (normalSongs.size >= 3) normalSongs else tracks
     }
 

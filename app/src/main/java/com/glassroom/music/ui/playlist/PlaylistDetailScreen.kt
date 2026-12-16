@@ -131,10 +131,10 @@ fun PlaylistDetailScreen(
                 .take(2)
 
             for (artist in seedArtists) {
-                val res = musicRepository.search("$artist mix", "songs").getOrNull().orEmpty()
+                val res = musicRepository.search("artists similar to $artist songs", "songs").getOrNull().orEmpty()
                 candidates.addAll(res)
                 if (candidates.size < 6) {
-                    val res2 = musicRepository.search(artist, "songs").getOrNull().orEmpty()
+                    val res2 = musicRepository.search("$artist radio songs", "songs").getOrNull().orEmpty()
                     candidates.addAll(res2)
                 }
             }
@@ -149,8 +149,20 @@ fun PlaylistDetailScreen(
             }
 
             val deduped = candidates
-                .filter { it.id !in currentIds && it.title.isNotBlank() }
-                .distinctBy { it.id }
+                .filter { cand ->
+                    cand.id !in currentIds &&
+                        cand.title.isNotBlank() &&
+                        seedSnapshot.none { existing ->
+                            com.glassroom.music.playback.AutoplayRecommendationSelector.isSameSongTitle(
+                                cand.title, cand.artist, existing.title, existing.artist
+                            )
+                        }
+                }
+                .distinctBy { cand ->
+                    com.glassroom.music.playback.AutoplayRecommendationSelector
+                        .normalizeTitle(cand.title, cand.artist)
+                        .ifBlank { cand.id }
+                }
             val normalLen = deduped.filter { it.duration <= 720 }
             val pool = if (normalLen.size >= 4) normalLen else deduped
             pool.shuffled().take(8)

@@ -67,6 +67,7 @@ class PlayerManager(
     private var queuedNextQueueIndex: Int? = null
     private var queuedNextTrackId: String? = null
     private var consecutiveErrorCount: Int = 0
+    private var autoplayTurnCounter: Int = 0
 
     private val transitionWakeLock: PowerManager.WakeLock? by lazy {
         try {
@@ -826,35 +827,47 @@ class PlayerManager(
         return if (altRes.isSuccess && isValidPlayableUrl(altUrl)) altUrl else null
     }
 
+    private suspend fun resolveNextAutoplayTrack(seedTrack: Track): Track? {
+        val recentQueue = _queue.value
+        val turn = autoplayTurnCounter++
+        val queries = AutoplayRecommendationSelector.buildDiscoveryQueries(seedTrack, turn)
+
+        return withContext(Dispatchers.IO) {
+            val candidates = mutableListOf<Track>()
+
+            for (query in queries) {
+                val res = musicRepository.search(query, "songs").getOrNull().orEmpty()
+                candidates.addAll(res)
+                // Stop early once we have enough diverse candidates from different artists
+                val diverseCount = candidates.count { cand ->
+                    val k = AutoplayRecommendationSelector.primaryArtistKey(cand.artist)
+                    k.isNotBlank() && k != AutoplayRecommendationSelector.primaryArtistKey(seedTrack.artist)
+                }
+                if (diverseCount >= 4) break
+            }
+
+            // Always blend in curated/trending recommendations as fallback diversity pool
+            val homeRecs = musicRepository.getRecommendations().getOrNull()
+            if (homeRecs != null) {
+                candidates.addAll(homeRecs["madeForYou"].orEmpty())
+                candidates.addAll(homeRecs["trending"].orEmpty())
+                candidates.addAll(homeRecs["popular"].orEmpty())
+            }
+
+            AutoplayRecommendationSelector.selectNextTrack(
+                seedTrack = seedTrack,
+                recentQueue = recentQueue,
+                candidates = candidates
+            )
+        }
+    }
+
     private fun prequeueAutoplayTrack(seedTrack: Track) {
         val tokenSnapshot = currentPlayToken
         autoplayJob?.cancel()
         autoplayJob = scope.launch {
             try {
-                val existingIds = _queue.value.map { it.id }.toSet()
-                val cleanTitle = seedTrack.title
-                    .replace(Regex("\\s*[\\(\\[].*?[\\)\\]]"), "")
-                    .trim()
-                val primaryQuery = listOf(seedTrack.artist, cleanTitle, "mix")
-                    .filter { it.isNotBlank() }
-                    .joinToString(" ")
-                val artistQuery = seedTrack.artist.trim()
-
-                val nextPick = withContext(Dispatchers.IO) {
-                    val primary = if (primaryQuery.isNotBlank()) {
-                        musicRepository.search(primaryQuery, "songs").getOrNull().orEmpty()
-                            .filter { it.id !in existingIds && it.title.isNotBlank() }
-                    } else emptyList()
-                    val byArtist = if (primary.isEmpty() && artistQuery.isNotBlank()) {
-                        musicRepository.search(artistQuery, "songs").getOrNull().orEmpty()
-                            .filter { it.id !in existingIds && it.title.isNotBlank() }
-                    } else emptyList()
-                    val rec = if (primary.isEmpty() && byArtist.isEmpty()) {
-                        musicRepository.getRecommendations().getOrNull()?.get("trending").orEmpty()
-                            .filter { it.id !in existingIds && it.title.isNotBlank() }
-                    } else emptyList()
-                    (primary + byArtist + rec).firstOrNull()
-                } ?: return@launch
+                val nextPick = resolveNextAutoplayTrack(seedTrack) ?: return@launch
 
                 if (currentPlayToken != tokenSnapshot || !isAutoplayEnabled) return@launch
                 val updated = _queue.value + nextPick
@@ -1187,36 +1200,9 @@ class PlayerManager(
             acquireTransitionWakeLock()
             try {
                 _isLoading.value = true
-                val existingIds = _queue.value.map { it.id }.toSet()
-                val cleanTitle = seedTrack.title
-                    .replace(Regex("\\s*[\\(\\[].*?[\\)\\]]"), "")
-                    .trim()
-                val primaryQuery = listOf(seedTrack.artist, cleanTitle, "mix")
-                    .filter { it.isNotBlank() }
-                    .joinToString(" ")
-                val artistQuery = seedTrack.artist.trim()
-
-                val searchCandidates = withContext(Dispatchers.IO) {
-                    val primary = if (primaryQuery.isNotBlank()) {
-                        musicRepository.search(primaryQuery, "songs").getOrNull().orEmpty()
-                            .filter { it.id !in existingIds && it.title.isNotBlank() }
-                    } else emptyList()
-
-                    val byArtist = if (primary.isEmpty() && artistQuery.isNotBlank()) {
-                        musicRepository.search(artistQuery, "songs").getOrNull().orEmpty()
-                            .filter { it.id !in existingIds && it.title.isNotBlank() }
-                    } else emptyList()
-
-                    val rec = if (primary.isEmpty() && byArtist.isEmpty()) {
-                        musicRepository.getRecommendations().getOrNull()?.get("trending").orEmpty()
-                            .filter { it.id !in existingIds && it.title.isNotBlank() }
-                    } else emptyList()
-
-                    primary + byArtist + rec
-                }
+                val nextPick = resolveNextAutoplayTrack(seedTrack)
 
                 if (currentPlayToken != tokenSnapshot) return@launch
-                val nextPick = searchCandidates.firstOrNull()
                 if (nextPick != null) {
                     val updated = _queue.value + nextPick
                     _queue.value = updated

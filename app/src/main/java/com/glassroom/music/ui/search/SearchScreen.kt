@@ -1,5 +1,6 @@
 package com.glassroom.music.ui.search
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,6 +56,14 @@ fun SearchScreen(
     val uiState by viewModel.uiState.collectAsState()
     val glassConfig = LocalGlassConfig.current
     val focusManager = LocalFocusManager.current
+
+    BackHandler(enabled = uiState.selectedArtist != null || uiState.selectedAlbum != null) {
+        if (uiState.selectedArtist != null) {
+            viewModel.selectArtist(null)
+        } else if (uiState.selectedAlbum != null) {
+            viewModel.selectAlbum(null)
+        }
+    }
 
     LaunchedEffect(requestedQuery) {
         if (!requestedQuery.isNullOrBlank()) {
@@ -150,32 +159,64 @@ fun SearchScreen(
             }
 
             uiState.selectedCategory == "Artis" -> {
-                val groupedArtists = remember(uiState.results) {
+                val groupedArtists = remember(uiState.results, uiState.query) {
+                    val queryNorm = uiState.query.trim().lowercase()
                     uiState.results
                         .filter { it.artist.isNotBlank() }
-                        .groupBy { it.artist }
+                        .groupBy { normalizeSearchArtistKey(it.artist) }
                         .entries
-                        .sortedByDescending { it.value.size }
-                        .toList()
-                }
-                val activeArtistTracks = uiState.selectedArtist?.let { artist ->
-                    groupedArtists.firstOrNull { it.key == artist }?.value
+                        .filter { it.key.isNotBlank() }
+                        .map { (_, tracks) ->
+                            val displayName = cleanSearchArtistDisplayName(tracks.first().artist)
+                            displayName to tracks
+                        }
+                        .sortedWith(
+                            compareByDescending<Pair<String, List<Track>>> { (name, _) ->
+                                queryNorm.isNotBlank() && name.lowercase().contains(queryNorm)
+                            }.thenByDescending { it.second.size }
+                        )
                 }
 
-                if (uiState.selectedArtist != null && activeArtistTracks != null) {
+                if (uiState.selectedArtist != null) {
+                    val activeTracks = uiState.selectedArtistTracks
                     DrillDownHeader(
                         title = uiState.selectedArtist!!,
-                        subtitle = "${activeArtistTracks.size} lagu ditemukan",
+                        subtitle = if (uiState.isLoadingArtistTracks && activeTracks.isEmpty()) {
+                            "Memuat lagu..."
+                        } else {
+                            "${activeTracks.size} lagu ditemukan"
+                        },
                         onBack = { viewModel.selectArtist(null) }
                     )
-                    SearchTrackList(
-                        tracks = activeArtistTracks,
-                        keyPrefix = "search_art_track",
-                        currentPlayingTrack = currentPlayingTrack,
-                        isPlaying = isPlaying,
-                        onTrackClick = handleTrackClick,
-                        onFavoriteClick = viewModel::toggleFavorite,
-                        onMoreClick = onTrackMoreClick
+                    if (uiState.isLoadingArtistTracks && activeTracks.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            repeat(4) { GlassSongSkeleton() }
+                        }
+                    } else if (activeTracks.isEmpty()) {
+                        SearchEmptyState(
+                            title = "Belum ada lagu untuk artis ini",
+                            subtitle = "Coba kembali dan cari dengan kata kunci lain."
+                        )
+                    } else {
+                        SearchTrackList(
+                            tracks = activeTracks,
+                            keyPrefix = "search_art_track",
+                            currentPlayingTrack = currentPlayingTrack,
+                            isPlaying = isPlaying,
+                            onTrackClick = handleTrackClick,
+                            onFavoriteClick = viewModel::toggleFavorite,
+                            onMoreClick = onTrackMoreClick
+                        )
+                    }
+                } else if (groupedArtists.isEmpty()) {
+                    SearchEmptyState(
+                        title = "Artis tidak ditemukan",
+                        subtitle = "Coba ketik nama artis yang lebih spesifik."
                     )
                 } else {
                     LazyColumn(
@@ -185,7 +226,7 @@ fun SearchScreen(
                     ) {
                         itemsIndexed(
                             items = groupedArtists,
-                            key = { idx, entry -> "search_artist_${entry.key}_$idx" }
+                            key = { idx, entry -> "search_artist_${entry.first}_$idx" }
                         ) { _, (artist, tracks) ->
                             GroupedSearchCard(
                                 title = artist,
@@ -193,7 +234,10 @@ fun SearchScreen(
                                 thumbnail = tracks.firstOrNull()?.thumbnail.orEmpty(),
                                 fallbackIcon = Icons.Filled.Person,
                                 circularThumb = true,
-                                onClick = { viewModel.selectArtist(artist) }
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    viewModel.selectArtist(artist, tracks)
+                                }
                             )
                         }
                     }
@@ -489,20 +533,14 @@ private fun SearchIdleDiscoveryContent(
     onClearHistory: () -> Unit
 ) {
     val glassConfig = LocalGlassConfig.current
-    val quickSuggestions = listOf("Pop Indonesia", "Indie Senja", "Lo-Fi Chill", "Top Hits", "Acoustic")
+    val quickSuggestions = listOf("After Hours", "Pop Indonesia", "Indie Senja", "Lo-Fi Chill", "Top Hits", "Acoustic")
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 150.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Text(
-                text = "Saran Cepat",
-                style = GlassTypography.titleMedium,
-                color = glassConfig.textSecondary
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+        item(key = "quick_pills") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(quickSuggestions) { term ->
                     GlassChip(
@@ -514,9 +552,23 @@ private fun SearchIdleDiscoveryContent(
             }
         }
 
+        // Browse Categories Bento Grid (inspired by Reference Image 2)
+        item(key = "browse_categories_bento") {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Jelajahi Kategori",
+                style = GlassTypography.headlineMedium,
+                color = glassConfig.textPrimary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            ExploreCategoryBentoGrid(
+                onSelectCategory = onSelectTerm
+            )
+        }
+
         if (searchHistory.isNotEmpty()) {
             item {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -579,48 +631,6 @@ private fun SearchIdleDiscoveryContent(
                                 .clip(CircleShape)
                                 .clickable { onRemoveHistory(query) }
                                 .padding(2.dp)
-                        )
-                    }
-                }
-            }
-        } else {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 48.dp, start = 16.dp, end = 16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier
-                                .size(68.dp)
-                                .shadow(6.dp, CircleShape, ambientColor = glassConfig.shadowAmbient)
-                                .clip(CircleShape)
-                                .background(brush = glassConfig.cardBrush)
-                                .border(1.dp, glassConfig.borderBrush, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Search,
-                                contentDescription = null,
-                                tint = glassConfig.textTertiary,
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "Cari apa saja",
-                            style = GlassTypography.headlineMedium,
-                            color = glassConfig.textPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Jelajahi jutaan lagu, artis, album, atau ketuk saran cepat di atas.",
-                            style = GlassTypography.bodyMedium,
-                            color = glassConfig.textSecondary,
-                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -724,4 +734,20 @@ private fun SearchEmptyState(title: String, subtitle: String) {
             )
         }
     }
+}
+
+private fun cleanSearchArtistDisplayName(raw: String): String {
+    return raw
+        .replace(Regex("""\s*-\s*topic$""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""vevo$""", RegexOption.IGNORE_CASE), "")
+        .trim()
+        .ifBlank { raw.trim() }
+}
+
+private fun normalizeSearchArtistKey(raw: String): String {
+    return cleanSearchArtistDisplayName(raw)
+        .lowercase()
+        .replace(Regex("""[^a-z0-9\s]"""), "")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
 }

@@ -57,6 +57,50 @@ fun HomeScreen(
     val glassConfig = LocalGlassConfig.current
     var isPullRefreshing by remember { mutableStateOf(false) }
 
+    val heroSlides = remember(uiState.madeForYou, uiState.popularSongs, uiState.trending) {
+        buildList {
+            if (uiState.madeForYou.isNotEmpty()) {
+                add(
+                    HeroBannerSlide(
+                        id = "good_vibes",
+                        title = "Good Vibes\nOnly",
+                        subtitle = "Pilihan lagu terbaik untuk momenmu hari ini.",
+                        artworkUrl = uiState.madeForYou.first().thumbnail,
+                        accentStart = Color(0xFF4F46E5),
+                        accentEnd = Color(0xFF9333EA),
+                        tracks = uiState.madeForYou
+                    )
+                )
+            }
+            if (uiState.popularSongs.isNotEmpty()) {
+                add(
+                    HeroBannerSlide(
+                        id = "popular_mix",
+                        title = "Paling Hits\nDi Veloura",
+                        subtitle = "Lagu favorit yang paling sering diputar.",
+                        artworkUrl = uiState.popularSongs.first().thumbnail,
+                        accentStart = Color(0xFF0284C7),
+                        accentEnd = Color(0xFF6366F1),
+                        tracks = uiState.popularSongs
+                    )
+                )
+            }
+            if (uiState.trending.isNotEmpty()) {
+                add(
+                    HeroBannerSlide(
+                        id = "trending_mix",
+                        title = "Trending\nSekarang",
+                        subtitle = "Segarkan suasana dengan rilisan populer.",
+                        artworkUrl = uiState.trending.first().thumbnail,
+                        accentStart = Color(0xFF0D9488),
+                        accentEnd = Color(0xFF2563EB),
+                        tracks = uiState.trending
+                    )
+                )
+            }
+        }
+    }
+
     LaunchedEffect(uiState.isLoading) {
         if (!uiState.isLoading) {
             isPullRefreshing = false
@@ -224,7 +268,23 @@ fun HomeScreen(
             }
         }
 
-        // Recently Played Section (if any)
+        // Featured Hero Mix Banner Carousel (Good Vibes / Pilihan Hari Ini / Trending)
+        if (heroSlides.isNotEmpty()) {
+            item(key = "hero_banner_carousel") {
+                HeroMixBannerCarousel(
+                    slides = heroSlides,
+                    onPlaySlide = { slide ->
+                        val first = slide.tracks.firstOrNull()
+                        if (first != null) {
+                            onTrackClick(first, slide.tracks)
+                        }
+                    }
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+
+        // Recently Played Section (Compact Glass Media Tiles with floating Play badge)
         if (uiState.recentlyPlayed.isNotEmpty()) {
             item {
                 SectionHeader(
@@ -233,22 +293,19 @@ fun HomeScreen(
                 )
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     itemsIndexed(
                         items = uiState.recentlyPlayed,
                         key = { index, track -> "recent_${track.id}_$index" }
                     ) { _, track ->
-                        GlassPlaylistCard(
-                            playlist = Playlist(
-                                id = track.id,
-                                name = track.title,
-                                description = track.artist,
-                                artwork = track.thumbnail,
-                                trackCount = 1
-                            ),
-                            onClick = { onTrackClick(track, uiState.recentlyPlayed) },
-                            size = 140.dp
+                        GlassMediaTileCard(
+                            title = track.title,
+                            subtitle = track.artist,
+                            artworkUrl = track.thumbnail,
+                            cacheKey = track.id,
+                            isPlaying = currentPlayingTrack?.id == track.id && isPlaying,
+                            onClick = { onTrackClick(track, uiState.recentlyPlayed) }
                         )
                     }
                 }
@@ -256,7 +313,7 @@ fun HomeScreen(
             }
         }
 
-        // Made For You Section
+        // Made For You Section (Compact Glass Media Tiles with floating Play badge)
         if (uiState.madeForYou.isNotEmpty()) {
             item {
                 SectionHeader(
@@ -265,22 +322,19 @@ fun HomeScreen(
                 )
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     itemsIndexed(
                         items = uiState.madeForYou,
                         key = { index, track -> "made_for_you_${track.id}_$index" }
                     ) { _, track ->
-                        GlassPlaylistCard(
-                            playlist = Playlist(
-                                id = track.id,
-                                name = track.title,
-                                description = track.artist,
-                                artwork = track.thumbnail,
-                                trackCount = 1
-                            ),
-                            onClick = { onTrackClick(track, uiState.madeForYou) },
-                            size = 140.dp
+                        GlassMediaTileCard(
+                            title = track.title,
+                            subtitle = track.artist,
+                            artworkUrl = track.thumbnail,
+                            cacheKey = track.id,
+                            isPlaying = currentPlayingTrack?.id == track.id && isPlaying,
+                            onClick = { onTrackClick(track, uiState.madeForYou) }
                         )
                     }
                 }
@@ -288,11 +342,11 @@ fun HomeScreen(
             }
         }
 
-        // Popular Songs Section
+        // Recommended / Popular Grouped Glass Panel (inspired by Reference Image 1)
         if (uiState.isLoading || uiState.popularSongs.isNotEmpty()) {
             item {
                 SectionHeader(
-                    title = "Lagu Populer",
+                    title = "Rekomendasi Untukmu",
                     subtitle = "Paling sering diputar di Veloura"
                 )
             }
@@ -303,17 +357,15 @@ fun HomeScreen(
                     }
                 }
             } else {
-                itemsIndexed(
-                    items = uiState.popularSongs,
-                    key = { index, track -> "popular_${track.id}_$index" }
-                ) { _, track ->
+                item(key = "popular_grouped_panel") {
                     Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-                        GlassSongCard(
-                            track = track,
-                            isPlaying = currentPlayingTrack?.id == track.id && isPlaying,
-                            onClick = { onTrackClick(track, uiState.popularSongs) },
-                            onFavoriteClick = { viewModel.toggleFavorite(track) },
-                            onMoreClick = { onTrackMoreClick(track) }
+                        GlassGroupedTrackPanel(
+                            tracks = uiState.popularSongs.take(6),
+                            currentPlayingTrackId = currentPlayingTrack?.id,
+                            isPlaying = isPlaying,
+                            onTrackClick = { track -> onTrackClick(track, uiState.popularSongs) },
+                            onFavoriteClick = { track -> viewModel.toggleFavorite(track) },
+                            onMoreClick = { track -> onTrackMoreClick(track) }
                         )
                     }
                 }
@@ -375,24 +427,24 @@ fun HomeScreen(
             }
         }
 
-        // Recommended / Trending Section
+        // Trending Ranked Section (inspired by Reference Image 2 "Trending Now")
         if (uiState.trending.isNotEmpty()) {
             item {
                 SectionHeader(
-                    title = "Rekomendasi Untukmu",
-                    subtitle = "Lagu segar pilihan untuk sesi ini"
+                    title = "Trending Sekarang",
+                    subtitle = "Tangga lagu terhangat di Veloura"
                 )
             }
             itemsIndexed(
-                items = uiState.trending,
+                items = uiState.trending.take(6),
                 key = { index, track -> "trending_${track.id}_$index" }
-            ) { _, track ->
+            ) { index, track ->
                 Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-                    GlassSongCard(
+                    TrendingRankedTrackCard(
+                        rank = index + 1,
                         track = track,
                         isPlaying = currentPlayingTrack?.id == track.id && isPlaying,
                         onClick = { onTrackClick(track, uiState.trending) },
-                        onFavoriteClick = { viewModel.toggleFavorite(track) },
                         onMoreClick = { onTrackMoreClick(track) }
                     )
                 }
