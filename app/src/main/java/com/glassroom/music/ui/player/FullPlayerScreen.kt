@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Favorite
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -63,6 +65,7 @@ import com.glassroom.music.domain.model.Track
 import com.glassroom.music.playback.PlayerManager
 import com.glassroom.music.ui.components.*
 import com.glassroom.music.ui.queue.QueueSheet
+import kotlinx.coroutines.launch
 import com.glassroom.music.ui.theme.*
 import kotlinx.coroutines.flow.StateFlow
 
@@ -100,6 +103,11 @@ fun FullPlayerScreen(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showEqualizerDialog by remember { mutableStateOf(false) }
+    val equalizerState by playerManager.equalizerController.state.collectAsState()
+    val playbackSpeed by playerManager.playbackSpeed.collectAsState()
+    val playbackPitch by playerManager.playbackPitch.collectAsState()
+    val coroutineScope = rememberCoroutineScope()
 
     var artworkDragX by remember { mutableFloatStateOf(0f) }
     val animatedArtworkOffsetX by animateFloatAsState(
@@ -438,9 +446,37 @@ fun FullPlayerScreen(
                                 isTrackDownloaded = isTrackDownloaded,
                                 isTrackDownloading = isTrackDownloading,
                                 showOfflineOption = onToggleOfflineDownload != null,
+                                isEqualizerEnabled = equalizerState.isEnabled,
+                                onOpenEqualizer = { showEqualizerDialog = true },
                                 onOpenSleepTimer = { showSleepTimerDialog = true },
                                 onToggleOfflineDownload = { onToggleOfflineDownload?.invoke(activeTrack) },
-                                onShareTrack = handleShareTrack
+                                onShareTrack = {
+                            val activeLyrics = lyrics
+                            if (showLyrics && activeLyrics != null && (activeLyrics.lines.isNotEmpty() || !activeLyrics.plainLyrics.isNullOrBlank())) {
+                                val selectedLines = if (activeLyrics.isSynced && activeLyrics.lines.isNotEmpty()) {
+                                    val pos = playerManager.currentPosition.value
+                                    val idx = activeLyrics.lines.indexOfLast { it.timestampMs <= pos }.coerceAtLeast(0)
+                                    val end = (idx + 3).coerceAtMost(activeLyrics.lines.size)
+                                    activeLyrics.lines.subList(idx, end).map { it.text }
+                                } else {
+                                    activeLyrics.plainLyrics.orEmpty()
+                                        .lines()
+                                        .map { it.trim() }
+                                        .filter { it.isNotBlank() }
+                                        .take(3)
+                                }
+                                coroutineScope.launch {
+                                    LyricCardShareHelper.generateAndShareLyricCard(
+                                        context = context,
+                                        track = activeTrack,
+                                        lyricLines = selectedLines,
+                                        accentColorInt = artworkColors.primary.toArgb()
+                                    )
+                                }
+                            } else {
+                                handleShareTrack()
+                            }
+                        }
                             )
                         }
                     }
@@ -527,9 +563,37 @@ fun FullPlayerScreen(
                         isTrackDownloaded = isTrackDownloaded,
                         isTrackDownloading = isTrackDownloading,
                         showOfflineOption = onToggleOfflineDownload != null,
+                        isEqualizerEnabled = equalizerState.isEnabled,
+                        onOpenEqualizer = { showEqualizerDialog = true },
                         onOpenSleepTimer = { showSleepTimerDialog = true },
                         onToggleOfflineDownload = { onToggleOfflineDownload?.invoke(activeTrack) },
-                        onShareTrack = handleShareTrack
+                        onShareTrack = {
+                            val activeLyrics = lyrics
+                            if (showLyrics && activeLyrics != null && (activeLyrics.lines.isNotEmpty() || !activeLyrics.plainLyrics.isNullOrBlank())) {
+                                val selectedLines = if (activeLyrics.isSynced && activeLyrics.lines.isNotEmpty()) {
+                                    val pos = playerManager.currentPosition.value
+                                    val idx = activeLyrics.lines.indexOfLast { it.timestampMs <= pos }.coerceAtLeast(0)
+                                    val end = (idx + 3).coerceAtMost(activeLyrics.lines.size)
+                                    activeLyrics.lines.subList(idx, end).map { it.text }
+                                } else {
+                                    activeLyrics.plainLyrics.orEmpty()
+                                        .lines()
+                                        .map { it.trim() }
+                                        .filter { it.isNotBlank() }
+                                        .take(3)
+                                }
+                                coroutineScope.launch {
+                                    LyricCardShareHelper.generateAndShareLyricCard(
+                                        context = context,
+                                        track = activeTrack,
+                                        lyricLines = selectedLines,
+                                        accentColorInt = artworkColors.primary.toArgb()
+                                    )
+                                }
+                            } else {
+                                handleShareTrack()
+                            }
+                        }
                     )
 
                     Spacer(modifier = Modifier.height(4.dp))
@@ -663,14 +727,54 @@ fun FullPlayerScreen(
                         isTrackDownloaded = isTrackDownloaded,
                         isTrackDownloading = isTrackDownloading,
                         showOfflineOption = onToggleOfflineDownload != null,
+                        isEqualizerEnabled = equalizerState.isEnabled,
+                        onOpenEqualizer = { showEqualizerDialog = true },
                         onOpenSleepTimer = { showSleepTimerDialog = true },
                         onToggleOfflineDownload = { onToggleOfflineDownload?.invoke(activeTrack) },
-                        onShareTrack = handleShareTrack
+                        onShareTrack = {
+                            val activeLyrics = lyrics
+                            if (showLyrics && activeLyrics != null && (activeLyrics.lines.isNotEmpty() || !activeLyrics.plainLyrics.isNullOrBlank())) {
+                                val selectedLines = if (activeLyrics.isSynced && activeLyrics.lines.isNotEmpty()) {
+                                    val pos = playerManager.currentPosition.value
+                                    val idx = activeLyrics.lines.indexOfLast { it.timestampMs <= pos }.coerceAtLeast(0)
+                                    val end = (idx + 3).coerceAtMost(activeLyrics.lines.size)
+                                    activeLyrics.lines.subList(idx, end).map { it.text }
+                                } else {
+                                    activeLyrics.plainLyrics.orEmpty()
+                                        .lines()
+                                        .map { it.trim() }
+                                        .filter { it.isNotBlank() }
+                                        .take(3)
+                                }
+                                coroutineScope.launch {
+                                    LyricCardShareHelper.generateAndShareLyricCard(
+                                        context = context,
+                                        track = activeTrack,
+                                        lyricLines = selectedLines,
+                                        accentColorInt = artworkColors.primary.toArgb()
+                                    )
+                                }
+                            } else {
+                                handleShareTrack()
+                            }
+                        }
                     )
 
                     Spacer(modifier = Modifier.height(4.dp))
                 }
             }
+        }
+
+        if (showEqualizerDialog) {
+            EqualizerDialog(
+                controller = playerManager.equalizerController,
+                playbackSpeed = playbackSpeed,
+                playbackPitch = playbackPitch,
+                onSpeedPitchChange = { spd, pit ->
+                    playerManager.setPlaybackSpeedAndPitch(spd, pit)
+                },
+                onDismiss = { showEqualizerDialog = false }
+            )
         }
 
         if (showSleepTimerDialog) {
@@ -1255,6 +1359,8 @@ private fun FullPlayerUtilityPills(
     isTrackDownloaded: Boolean,
     isTrackDownloading: Boolean,
     showOfflineOption: Boolean,
+    isEqualizerEnabled: Boolean = false,
+    onOpenEqualizer: () -> Unit = {},
     onOpenSleepTimer: () -> Unit,
     onToggleOfflineDownload: () -> Unit,
     onShareTrack: () -> Unit
@@ -1274,6 +1380,14 @@ private fun FullPlayerUtilityPills(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        FullPlayerUtilityPill(
+            icon = Icons.Filled.Equalizer,
+            label = "EQ",
+            isActive = isEqualizerEnabled,
+            isLoading = false,
+            onClick = onOpenEqualizer
+        )
+
         FullPlayerUtilityPill(
             icon = Icons.Filled.Bedtime,
             label = timerLabel,

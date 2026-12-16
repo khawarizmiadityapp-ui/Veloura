@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,12 +34,17 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.glassroom.music.data.local.LocalBackupManager
 import com.glassroom.music.data.local.OfflineAudioManager
 import com.glassroom.music.data.local.PreferencesManager
+import com.glassroom.music.data.remote.AppUpdateChecker
+import com.glassroom.music.data.remote.AppUpdateInfo
 import com.glassroom.music.data.remote.NetworkClient
+import com.glassroom.music.playback.AudioEqualizerController
 import com.glassroom.music.ui.components.*
 import com.glassroom.music.ui.home.SectionHeader
 import com.glassroom.music.ui.overlay.FloatingPlayerService
+import com.glassroom.music.ui.player.EqualizerDialog
 import com.glassroom.music.ui.theme.*
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -47,6 +54,8 @@ import java.util.Locale
 fun SettingsScreen(
     preferencesManager: PreferencesManager,
     offlineAudioManager: OfflineAudioManager? = null,
+    equalizerController: AudioEqualizerController? = null,
+    localBackupManager: LocalBackupManager? = null,
     onOpenOfflineLibrary: () -> Unit = {},
     onShowMessage: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -91,6 +100,42 @@ fun SettingsScreen(
     var isCheckingConnection by remember { mutableStateOf(false) }
     var showAdvancedServer by remember { mutableStateOf(false) }
     var showClearOfflineDialog by remember { mutableStateOf(false) }
+    var showEqualizerDialog by remember { mutableStateOf(false) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var updateCheckError by remember { mutableStateOf<String?>(null) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null && localBackupManager != null) {
+            coroutineScope.launch {
+                val res = localBackupManager.exportToUri(context, uri)
+                if (res.isSuccess) {
+                    val s = res.getOrNull()
+                    onShowMessage?.invoke("Cadangan tersimpan (${s?.playlistCount ?: 0} playlist, ${s?.favoriteCount ?: 0} favorit, ${s?.playEventCount ?: 0} riwayat)")
+                } else {
+                    onShowMessage?.invoke("Gagal mencadangkan data: ${res.exceptionOrNull()?.localizedMessage ?: "Error"}")
+                }
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && localBackupManager != null) {
+            coroutineScope.launch {
+                val res = localBackupManager.importFromUri(context, uri)
+                if (res.isSuccess) {
+                    val s = res.getOrNull()
+                    onShowMessage?.invoke("Data dipulihkan (${s?.playlistCount ?: 0} playlist, ${s?.favoriteCount ?: 0} favorit)")
+                } else {
+                    onShowMessage?.invoke("Gagal memulihkan data: ${res.exceptionOrNull()?.localizedMessage ?: "File tidak valid"}")
+                }
+            }
+        }
+    }
 
     val glassConfig = LocalGlassConfig.current
 
@@ -414,6 +459,21 @@ fun SettingsScreen(
                                 }
                             }
                         )
+                        if (equalizerController != null) {
+                            val eqState by equalizerController.state.collectAsState()
+                            Spacer(modifier = Modifier.height(14.dp))
+                            GlassButton(
+                                text = if (eqState.isEnabled) {
+                                    "Equalizer & Bass (${eqState.activePreset.displayName})"
+                                } else {
+                                    "Atur Equalizer & Bass Boost"
+                                },
+                                icon = Icons.Filled.Equalizer,
+                                isPrimary = eqState.isEnabled,
+                                onClick = { showEqualizerDialog = true },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
@@ -737,6 +797,47 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
+            // Local Backup & Restore Section (100% Offline JSON)
+            if (localBackupManager != null) {
+                item {
+                    SectionHeader(title = "Cadangan Lokal", modifier = Modifier.padding(horizontal = 0.dp))
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "Simpan atau pulihkan seluruh Playlist, Lagu Favorit, dan Listening Insights ke 1 file .json di HP kamu (tanpa cloud).",
+                                style = GlassTypography.bodyMedium,
+                                color = glassConfig.textSecondary
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                GlassButton(
+                                    text = "Cadangkan",
+                                    icon = Icons.Filled.FileUpload,
+                                    isPrimary = true,
+                                    onClick = {
+                                        exportBackupLauncher.launch("veloura_backup.json")
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                GlassButton(
+                                    text = "Pulihkan",
+                                    icon = Icons.Filled.FileDownload,
+                                    isPrimary = false,
+                                    onClick = {
+                                        importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+            }
+
             // About Veloura Section
             item {
                 SectionHeader(title = "Tentang", modifier = Modifier.padding(horizontal = 0.dp))
@@ -826,10 +927,92 @@ fun SettingsScreen(
                             color = glassConfig.textPrimary,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        // In-App GitHub Releases Update Checker
+                        val currentUpdate = updateInfo
+                        if (currentUpdate != null && currentUpdate.hasUpdate) {
+                            GlassButton(
+                                text = "Unduh Veloura v${currentUpdate.latestVersion}",
+                                icon = Icons.Filled.SystemUpdate,
+                                isPrimary = true,
+                                onClick = {
+                                    try {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(currentUpdate.downloadUrl)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(intent)
+                                    } catch (_: Exception) {
+                                        onShowMessage?.invoke("Gagal membuka tautan unduhan")
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Versi baru tersedia (terpasang v${currentUpdate.currentVersion} → v${currentUpdate.latestVersion})",
+                                style = GlassTypography.labelSmall,
+                                color = glassConfig.accentPrimary,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        } else {
+                            GlassButton(
+                                text = if (isCheckingUpdate) "Memeriksa Pembaruan..." else "Cek Pembaruan Aplikasi",
+                                icon = Icons.Filled.SystemUpdate,
+                                isPrimary = false,
+                                onClick = {
+                                    if (!isCheckingUpdate) {
+                                        isCheckingUpdate = true
+                                        updateCheckError = null
+                                        coroutineScope.launch {
+                                            val res = AppUpdateChecker.checkLatestRelease(context)
+                                            isCheckingUpdate = false
+                                            if (res.isSuccess) {
+                                                val info = res.getOrNull()
+                                                updateInfo = info
+                                                if (info != null && info.hasUpdate) {
+                                                    onShowMessage?.invoke("Update Veloura v${info.latestVersion} tersedia!")
+                                                } else if (info != null) {
+                                                    onShowMessage?.invoke("Veloura sudah versi terbaru (v${info.currentVersion})")
+                                                }
+                                            } else {
+                                                updateCheckError = "Gagal memeriksa pembaruan. Periksa koneksi internet."
+                                            }
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (currentUpdate != null && !currentUpdate.hasUpdate) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Veloura sudah menggunakan versi terbaru (v${currentUpdate.currentVersion})",
+                                    style = GlassTypography.labelSmall,
+                                    color = glassConfig.accentSecondary,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            } else if (updateCheckError != null) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = updateCheckError!!,
+                                    style = GlassTypography.labelSmall,
+                                    color = Color(0xFFEF4444),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (showEqualizerDialog && equalizerController != null) {
+        EqualizerDialog(
+            controller = equalizerController,
+            onDismiss = { showEqualizerDialog = false }
+        )
     }
 
     if (showClearOfflineDialog && offlineAudioManager != null) {

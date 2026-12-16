@@ -9,6 +9,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -58,6 +59,8 @@ class PlayerManager(
 
     @Volatile
     private var isAutoplayEnabled: Boolean = true
+
+    val equalizerController = AudioEqualizerController()
 
     private var prewarmJob: Job? = null
     private var autoplayJob: Job? = null
@@ -226,6 +229,27 @@ class PlayerManager(
     private val _sleepStopAfterCurrentTrack = MutableStateFlow(false)
     val sleepStopAfterCurrentTrack: StateFlow<Boolean> = _sleepStopAfterCurrentTrack.asStateFlow()
 
+    private val _playbackSpeed = MutableStateFlow(1.0f)
+    val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
+    private val _playbackPitch = MutableStateFlow(1.0f)
+    val playbackPitch: StateFlow<Float> = _playbackPitch.asStateFlow()
+
+    fun setPlaybackSpeedAndPitch(speed: Float, pitch: Float = _playbackPitch.value) {
+        val clampedSpeed = speed.coerceIn(0.65f, 1.50f)
+        val clampedPitch = pitch.coerceIn(0.75f, 1.30f)
+        _playbackSpeed.value = clampedSpeed
+        _playbackPitch.value = clampedPitch
+        try {
+            exoPlayer.playbackParameters = PlaybackParameters(clampedSpeed, clampedPitch)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun resetPlaybackSpeedAndPitch() {
+        setPlaybackSpeedAndPitch(1.0f, 1.0f)
+    }
+
     fun setSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
         _sleepStopAfterCurrentTrack.value = false
@@ -296,6 +320,7 @@ class PlayerManager(
     private var lyricsJob: Job? = null
     private var currentPlayToken: Long = 0L
     private var retriedPlayToken: Long = -1L
+    private var retryCountForCurrentToken: Int = 0
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
@@ -346,6 +371,7 @@ class PlayerManager(
             queuedNextTrackId = null
             lastPrewarmedTrackId = null
             consecutiveErrorCount = 0
+            retryCountForCurrentToken = 0
             ++currentPlayToken
 
             _currentIndex.value = targetIndex
@@ -376,8 +402,8 @@ class PlayerManager(
             scope.launch {
                 playlistRepository.addToRecentlyPlayed(targetTrack)
             }
-            // Pre-queue the next track in ExoPlayer so subsequent transitions never lose AudioFocus
-            prewarmNextTrackIfGapless()
+            // Note: Next-track pre-queueing is deferred to startProgressTracker() once >= 8s played
+            // so the newly transitioned track buffers smoothly without bandwidth contention.
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -391,6 +417,7 @@ class PlayerManager(
                     val readyDur = exoPlayer.duration.coerceAtLeast(0L)
                     _duration.value = readyDur
                     sessionTracker?.onTrackDurationUpdated(_currentTrack.value?.id, readyDur)
+                    equalizerController.attachToAudioSession(exoPlayer.audioSessionId)
                 }
                 Player.STATE_ENDED -> {
                     _isLoading.value = false
@@ -407,9 +434,19 @@ class PlayerManager(
             val failedToken = currentPlayToken
             val failedTrack = _currentTrack.value
             val detailedError = formatPlaybackError(error)
+            val resumePosMs = maxOf(
+                _currentPosition.value.coerceAtLeast(0L),
+                exoPlayer.currentPosition.coerceAtLeast(0L)
+            )
 
-            if (failedTrack != null && retriedPlayToken != failedToken) {
+            if (retriedPlayToken != failedToken) {
                 retriedPlayToken = failedToken
+                retryCountForCurrentToken = 0
+            }
+
+            if (failedTrack != null && retryCountForCurrentToken < 2) {
+                val attempt = ++retryCountForCurrentToken
+                val backoffMs = if (attempt == 1) 1_200L else 3_000L
                 _isLoading.value = true
                 _isPlaying.value = false
                 _playbackError.value = null
@@ -418,6 +455,9 @@ class PlayerManager(
                 playJob = scope.launch {
                     acquireTransitionWakeLock()
                     try {
+                        delay(backoffMs)
+                        if (currentPlayToken != failedToken) return@launch
+
                         val altResult = musicRepository.resolveAlternativeStreamUrl(
                             trackId = failedTrack.id,
                             title = failedTrack.title,
@@ -427,8 +467,25 @@ class PlayerManager(
 
                         val altUrl = altResult.getOrNull().orEmpty()
                         if (altResult.isSuccess && isValidPlayableUrl(altUrl)) {
-                            prepareAndPlayStream(failedTrack, altUrl)
+                            // Resume from the last playback position so mid-song network drops recover seamlessly
+                            prepareAndPlayStream(failedTrack, altUrl, startPositionMs = resumePosMs)
                             return@launch
+                        }
+
+                        if (attempt < 2) {
+                            // Try one more time after network handoff settles
+                            delay(2_500L)
+                            if (currentPlayToken != failedToken) return@launch
+                            val retryRes = musicRepository.resolveAlternativeStreamUrl(
+                                trackId = failedTrack.id,
+                                title = failedTrack.title,
+                                artist = failedTrack.artist
+                            )
+                            val retryUrl = retryRes.getOrNull().orEmpty()
+                            if (currentPlayToken == failedToken && retryRes.isSuccess && isValidPlayableUrl(retryUrl)) {
+                                prepareAndPlayStream(failedTrack, retryUrl, startPositionMs = resumePosMs)
+                                return@launch
+                            }
                         }
 
                         consecutiveErrorCount++
@@ -436,8 +493,12 @@ class PlayerManager(
                         _isPlaying.value = false
                         _playbackError.value = detailedError
                         delay(1500)
-                        if (currentPlayToken == failedToken && hasNextTrack() && consecutiveErrorCount < maxAutoSkipErrors()) {
-                            skipNext()
+                        if (currentPlayToken == failedToken && consecutiveErrorCount < maxAutoSkipErrors()) {
+                            if (hasNextTrack()) {
+                                skipNext()
+                            } else if (isAutoplayEnabled) {
+                                triggerAutoplaySimilarTrack(failedTrack)
+                            }
                         }
                     } finally {
                         releaseTransitionWakeLock()
@@ -451,10 +512,14 @@ class PlayerManager(
             _isPlaying.value = false
             _playbackError.value = detailedError
             scope.launch {
-                // If stream failed, skip to next after brief delay unless user switched track
+                // If stream failed, skip to next (or autoplay) after brief delay unless user switched track
                 delay(1500)
-                if (currentPlayToken == failedToken && hasNextTrack() && consecutiveErrorCount < maxAutoSkipErrors()) {
-                    skipNext()
+                if (currentPlayToken == failedToken && consecutiveErrorCount < maxAutoSkipErrors()) {
+                    if (hasNextTrack()) {
+                        skipNext()
+                    } else if (isAutoplayEnabled && failedTrack != null) {
+                        triggerAutoplaySimilarTrack(failedTrack)
+                    }
                 }
             }
         }
@@ -893,6 +958,7 @@ class PlayerManager(
 
         val track = currentList[index]
         val playToken = ++currentPlayToken
+        retryCountForCurrentToken = 0
         lastPrewarmedTrackId = null
         _currentTrack.value = track
         _isLoading.value = true
@@ -1267,6 +1333,7 @@ class PlayerManager(
         persistJob?.cancel()
         sleepTimerJob?.cancel()
         releaseTransitionWakeLock()
+        equalizerController.release()
         exoPlayer.removeListener(playerListener)
         exoPlayer.release()
     }

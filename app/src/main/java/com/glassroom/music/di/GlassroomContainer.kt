@@ -2,6 +2,7 @@ package com.glassroom.music.di
 
 import android.content.Context
 import com.glassroom.music.data.local.GlassroomDbHelper
+import com.glassroom.music.data.local.LocalBackupManager
 import com.glassroom.music.data.local.LocalDataSource
 import com.glassroom.music.data.local.OfflineAudioManager
 import com.glassroom.music.data.local.PreferencesManager
@@ -21,6 +22,7 @@ import kotlinx.coroutines.launch
 class GlassroomContainer(context: Context) {
     val dbHelper = GlassroomDbHelper(context)
     val localDataSource = LocalDataSource(dbHelper)
+    val localBackupManager = LocalBackupManager(dbHelper)
     val preferencesManager = PreferencesManager(context)
     val offlineAudioManager = OfflineAudioManager(context, localDataSource)
 

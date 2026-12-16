@@ -371,6 +371,8 @@ fun GlassroomApp(
                     SettingsScreen(
                         preferencesManager = app.container.preferencesManager,
                         offlineAudioManager = app.container.offlineAudioManager,
+                        equalizerController = playerManager.equalizerController,
+                        localBackupManager = app.container.localBackupManager,
                         onOpenOfflineLibrary = ::navigateToOfflineLibrary,
                         onShowMessage = { msg ->
                             actionFeedbackMessage = msg
