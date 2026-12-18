@@ -155,7 +155,7 @@ class PlayerManager(
             .build()
 
         val defaultUserAgent =
-            "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 
         // Leave userAgent null on DefaultHttpDataSource so per-URL User-Agent headers
         // injected by ResolvingDataSource are not overwritten during connection setup.

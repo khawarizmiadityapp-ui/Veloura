@@ -254,9 +254,15 @@ class MusicRepositoryImpl(
 
     private val visitorDataLock = Any()
 
-    // Prioritize ANDROID_VR first (exempt from YouTube PO-Token 403 enforcement),
-    // followed by VISIONOS and ANDROID as verified fallbacks.
+    // Prioritize VISIONOS first (verified HTTP 200 full-stream exempt from GVS PO-Token 403),
+    // followed by ANDROID_VR, IOS, and ANDROID as verified fallbacks.
     private val youtubeClientProfiles = listOf(
+        InnerTubeClientProfile(
+            clientName = "VISIONOS",
+            clientVersion = "1.02",
+            clientNameId = "101",
+            userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+        ),
         InnerTubeClientProfile(
             clientName = "ANDROID_VR",
             clientVersion = "1.65.10",
@@ -271,20 +277,26 @@ class MusicRepositoryImpl(
             )
         ),
         InnerTubeClientProfile(
-            clientName = "VISIONOS",
-            clientVersion = "1.02",
-            clientNameId = "101",
-            userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+            clientName = "IOS",
+            clientVersion = "20.10.4",
+            clientNameId = "5",
+            userAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            extraClientFields = mapOf(
+                "deviceMake" to "Apple",
+                "deviceModel" to "iPhone16,2",
+                "osName" to "iPhone",
+                "osVersion" to "18.3.2.22D82"
+            )
         ),
         InnerTubeClientProfile(
             clientName = "ANDROID",
-            clientVersion = "21.26.364",
+            clientVersion = "20.10.38",
             clientNameId = "3",
-            userAgent = "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+            userAgent = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
             extraClientFields = mapOf(
-                "androidSdkVersion" to 30,
+                "androidSdkVersion" to 34,
                 "osName" to "Android",
-                "osVersion" to "11"
+                "osVersion" to "14"
             )
         )
     )
@@ -381,39 +393,41 @@ class MusicRepositoryImpl(
         }
     }
 
-    private fun selectBestYouTubeStreamUrl(jsonObj: JsonObject): String? {
+    private fun selectCandidateYouTubeStreamUrls(jsonObj: JsonObject): List<String> {
         val playabilityStatus = jsonObj.getAsJsonObject("playabilityStatus")
         val status = playabilityStatus?.let { getSafeString(it, "status") }
         if (status != "OK") {
-            return null
+            return emptyList()
         }
 
-        val streamingData = jsonObj.getAsJsonObject("streamingData") ?: return null
+        val streamingData = jsonObj.getAsJsonObject("streamingData") ?: return emptyList()
         val adaptiveList = streamingData.getAsJsonArray("adaptiveFormats")
             ?.mapNotNull { it.asJsonObject } ?: emptyList()
+
+        val candidates = LinkedHashSet<String>()
 
         // Prioritas 1: itag == 140 (AAC M4A)
         adaptiveList.firstOrNull {
             getSafeInt(it, "itag") == 140 && !getSafeString(it, "url").isNullOrBlank()
-        }?.let { return getSafeString(it, "url") }
+        }?.let { getSafeString(it, "url")?.let(candidates::add) }
 
         // Prioritas 2: mimeType mengandung audio/mp4
         adaptiveList.firstOrNull {
             getSafeString(it, "mimeType")?.contains("audio/mp4", ignoreCase = true) == true &&
                     !getSafeString(it, "url").isNullOrBlank()
-        }?.let { return getSafeString(it, "url") }
+        }?.let { getSafeString(it, "url")?.let(candidates::add) }
 
         // Prioritas 3: mimeType mengandung audio/webm
         adaptiveList.firstOrNull {
             getSafeString(it, "mimeType")?.contains("audio/webm", ignoreCase = true) == true &&
                     !getSafeString(it, "url").isNullOrBlank()
-        }?.let { return getSafeString(it, "url") }
+        }?.let { getSafeString(it, "url")?.let(candidates::add) }
 
         // Prioritas 4: format audio adaptive lainnya
         adaptiveList.firstOrNull {
             getSafeString(it, "mimeType")?.startsWith("audio/", ignoreCase = true) == true &&
                     !getSafeString(it, "url").isNullOrBlank()
-        }?.let { return getSafeString(it, "url") }
+        }?.let { getSafeString(it, "url")?.let(candidates::add) }
 
         // Fallback: streamingData.formats (itag == 18 / format progressive)
         val formats = streamingData.getAsJsonArray("formats")
@@ -421,13 +435,13 @@ class MusicRepositoryImpl(
 
         formats.firstOrNull {
             getSafeInt(it, "itag") == 18 && !getSafeString(it, "url").isNullOrBlank()
-        }?.let { return getSafeString(it, "url") }
+        }?.let { getSafeString(it, "url")?.let(candidates::add) }
 
         formats.firstOrNull {
             !getSafeString(it, "url").isNullOrBlank()
-        }?.let { return getSafeString(it, "url") }
+        }?.let { getSafeString(it, "url")?.let(candidates::add) }
 
-        return null
+        return candidates.toList()
     }
 
     private fun fetchYouTubePlayerStreamUrl(videoId: String): String? {
@@ -474,25 +488,26 @@ class MusicRepositoryImpl(
                     requestBuilder.header("X-Goog-Visitor-Id", visitorData)
                 }
 
-                val selectedUrl = onDeviceHttpClient.newCall(requestBuilder.build()).execute().use { response ->
+                val candidateUrls = onDeviceHttpClient.newCall(requestBuilder.build()).execute().use { response ->
                     val jsonStr = response.body?.string()
                     if (!response.isSuccessful || jsonStr.isNullOrBlank()) {
-                        null
+                        emptyList()
                     } else {
                         val jsonObj = try {
                             Gson().fromJson(jsonStr, JsonObject::class.java)
                         } catch (_: Exception) {
                             null
                         }
-                        jsonObj?.let { selectBestYouTubeStreamUrl(it) }
+                        jsonObj?.let { selectCandidateYouTubeStreamUrls(it) } ?: emptyList()
                     }
                 }
 
-                if (!selectedUrl.isNullOrBlank()) {
-                    // Fast 1-byte Range probe to reject PO-Token / HTTP 403 URLs before passing to ExoPlayer
-                    if (isStreamUrlPlayableProbe(selectedUrl, profile.userAgent)) {
-                        NetworkClient.registerStreamUserAgent(selectedUrl, profile.userAgent)
-                        return selectedUrl
+                // Probe up to 2 distinct candidates per client using ExoPlayer's exact full-GET shape
+                // (no Range header) so YouTube's 1MB PO-Token 403 gate cannot fool the probe.
+                for (candidateUrl in candidateUrls.take(2)) {
+                    if (isStreamUrlPlayableProbe(candidateUrl, profile.userAgent)) {
+                        NetworkClient.registerStreamUserAgent(candidateUrl, profile.userAgent)
+                        return candidateUrl
                     }
                 }
             } catch (_: Exception) {
@@ -507,18 +522,20 @@ class MusicRepositoryImpl(
 
     private fun isStreamUrlPlayableProbe(url: String, userAgent: String): Boolean {
         return try {
+            // IMPORTANT: Do NOT send `Range: bytes=0-1` here! YouTube's GVS PO-Token gate allows
+            // tiny initial ranges (< 1MB) with HTTP 206, then rejects ExoPlayer's full GET with HTTP 403.
+            // Sending a plain GET and immediately closing the response after inspecting status headers
+            // catches HTTP 403 reliably with minimal bandwidth overhead.
             val probeReq = Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)
-                .header("Range", "bytes=0-1")
                 .get()
                 .build()
             onDeviceHttpClient.newCall(probeReq).execute().use { resp ->
                 resp.code == 200 || resp.code == 206
             }
         } catch (_: Exception) {
-            // If probe times out on flaky network, allow ExoPlayer to attempt playback rather than hard-failing
-            true
+            false
         }
     }
 
