@@ -44,10 +44,11 @@ import com.glassroom.music.ui.library.LibraryViewModel
 import com.glassroom.music.ui.navigation.Screen
 import com.glassroom.music.ui.player.FullPlayerScreen
 import com.glassroom.music.ui.playlist.PlaylistDetailScreen
-import com.glassroom.music.ui.search.SearchScreen
-import com.glassroom.music.ui.search.SearchViewModel
 import com.glassroom.music.ui.playlist.PlaylistViewModel
 import com.glassroom.music.ui.playlist.PlaylistsScreen
+import com.glassroom.music.ui.playlist.SmartPlaylistDetailScreen
+import com.glassroom.music.ui.search.SearchScreen
+import com.glassroom.music.ui.search.SearchViewModel
 import com.glassroom.music.ui.settings.SettingsScreen
 import com.glassroom.music.ui.theme.GlassTypography
 import com.glassroom.music.ui.theme.LocalGlassConfig
@@ -335,6 +336,34 @@ fun GlassroomApp(
                         viewModel = playlistViewModel,
                         onPlaylistClick = { playlist ->
                             navController.navigate(Screen.PlaylistDetail.createRoute(playlist.id))
+                        },
+                        insightsRepository = app.container.listeningInsightsRepository,
+                        onSmartPlaylistClick = { smartType ->
+                            navController.navigate(Screen.SmartPlaylistDetail.createRoute(smartType.id))
+                        }
+                    )
+                }
+
+                composable(
+                    route = Screen.SmartPlaylistDetail.route,
+                    arguments = listOf(navArgument("smartId") { type = NavType.StringType })
+                ) { backStackEntry ->
+                    val smartId = backStackEntry.arguments?.getString("smartId") ?: ""
+                    SmartPlaylistDetailScreen(
+                        smartPlaylistId = smartId,
+                        insightsRepository = app.container.listeningInsightsRepository,
+                        playlistRepository = app.container.playlistRepository,
+                        onBack = { navController.popBackStack() },
+                        onPlayTrack = { track, queue ->
+                            playerManager.playTrack(track, queue)
+                        },
+                        onPlayAll = { tracks ->
+                            playerManager.playQueue(tracks)
+                        },
+                        currentPlayingTrack = currentTrack,
+                        isPlaying = isPlaying,
+                        onTrackMoreClick = { track ->
+                            selectedTrackOptions = track to null
                         }
                     )
                 }

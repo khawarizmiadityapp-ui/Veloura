@@ -5,6 +5,7 @@ import com.glassroom.music.domain.model.InsightsDateRange
 import com.glassroom.music.domain.model.ListeningInsightsAggregator
 import com.glassroom.music.domain.model.ListeningInsightsSnapshot
 import com.glassroom.music.domain.model.PlayEvent
+import com.glassroom.music.domain.model.SmartPlaylistBundle
 import com.glassroom.music.domain.repository.ListeningInsightsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +40,10 @@ class ListeningInsightsRepositoryImpl(
             snapshotCache[key] = computed
             computed
         }
+    }
+
+    override fun observeSmartPlaylists(): Flow<List<SmartPlaylistBundle>> {
+        return localDataSource.getSmartPlaylistsFlow()
     }
 
     override suspend fun insertPlayEvent(event: PlayEvent): Long {

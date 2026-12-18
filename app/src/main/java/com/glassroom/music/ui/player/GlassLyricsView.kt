@@ -2,6 +2,7 @@ package com.glassroom.music.ui.player
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -10,6 +11,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
@@ -40,6 +42,13 @@ import com.glassroom.music.ui.components.GlassButton
 import com.glassroom.music.ui.theme.GlassTypography
 import com.glassroom.music.ui.theme.LocalGlassConfig
 import kotlin.math.abs
+
+// Compensate typical Android audio HAL / Bluetooth output latency (~380ms)
+// so synced lyrics land right on the audible vocal instead of slightly early.
+private const val DEFAULT_LYRICS_SYNC_DELAY_MS = 380L
+private const val LYRICS_OFFSET_STEP_MS = 500L
+private const val LYRICS_OFFSET_MIN_MS = -5_000L
+private const val LYRICS_OFFSET_MAX_MS = 5_000L
 
 @Composable
 fun GlassLyricsView(
@@ -156,10 +165,15 @@ fun GlassLyricsView(
             lyrics.isSynced && lyrics.lines.isNotEmpty() -> {
                 val listState = rememberLazyListState()
                 val leadingContextLines = if (containerHeight == null) 3 else 2
+                var userSyncOffsetMs by remember(lyrics) { mutableLongStateOf(0L) }
 
-                val activeLineIndex = remember(lyrics.lines, currentPositionMs) {
-                    val idx = lyrics.lines.indexOfLast { it.timestampMs <= currentPositionMs }
-                    idx.coerceAtLeast(0)
+                // Negative default delay prevents lyrics from jumping slightly ahead of audio output.
+                // Negative userSyncOffsetMs delays lyrics further; positive advances lyrics.
+                val effectivePositionMs = (currentPositionMs - DEFAULT_LYRICS_SYNC_DELAY_MS + userSyncOffsetMs)
+                    .coerceAtLeast(0L)
+
+                val activeLineIndex = remember(lyrics.lines, effectivePositionMs) {
+                    lyrics.lines.indexOfLast { it.timestampMs <= effectivePositionMs }
                 }
 
                 LaunchedEffect(activeLineIndex) {
@@ -171,85 +185,149 @@ fun GlassLyricsView(
                     }
                 }
 
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(
-                                brush = fadeEdgeBrush,
-                                blendMode = BlendMode.DstIn
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = fadeEdgeBrush,
+                                    blendMode = BlendMode.DstIn
+                                )
+                            },
+                        contentPadding = PaddingValues(top = 48.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        itemsIndexed(
+                            items = lyrics.lines,
+                            key = { index, line -> "lyric_${index}_${line.timestampMs}" }
+                        ) { index, line ->
+                            val isActive = index == activeLineIndex
+                            val isPast = activeLineIndex >= 0 && index < activeLineIndex
+                            val distance = if (activeLineIndex >= 0) abs(index - activeLineIndex) else index + 1
+
+                            val targetAlpha = when {
+                                isActive -> 1.0f
+                                isPast -> when (distance) {
+                                    1 -> if (glassConfig.isDark) 0.28f else 0.30f
+                                    2 -> if (glassConfig.isDark) 0.18f else 0.22f
+                                    else -> if (glassConfig.isDark) 0.12f else 0.16f
+                                }
+                                else -> when (distance) {
+                                    1 -> if (glassConfig.isDark) 0.52f else 0.48f
+                                    2 -> if (glassConfig.isDark) 0.38f else 0.36f
+                                    else -> if (glassConfig.isDark) 0.26f else 0.24f
+                                }
+                            }
+
+                            val animatedAlpha by animateFloatAsState(
+                                targetValue = targetAlpha,
+                                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                                label = "lyric_alpha"
                             )
-                        },
-                    contentPadding = PaddingValues(top = 48.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    itemsIndexed(
-                        items = lyrics.lines,
-                        key = { index, line -> "lyric_${index}_${line.timestampMs}" }
-                    ) { index, line ->
-                        val isActive = index == activeLineIndex
-                        val isPast = index < activeLineIndex
-                        val distance = abs(index - activeLineIndex)
 
-                        val targetAlpha = when {
-                            isActive -> 1.0f
-                            isPast -> when (distance) {
-                                1 -> if (glassConfig.isDark) 0.28f else 0.30f
-                                2 -> if (glassConfig.isDark) 0.18f else 0.22f
-                                else -> if (glassConfig.isDark) 0.12f else 0.16f
-                            }
-                            else -> when (distance) {
-                                1 -> if (glassConfig.isDark) 0.52f else 0.48f
-                                2 -> if (glassConfig.isDark) 0.38f else 0.36f
-                                else -> if (glassConfig.isDark) 0.26f else 0.24f
-                            }
+                            val animatedScale by animateFloatAsState(
+                                targetValue = if (isActive) 1.05f else 0.96f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.80f,
+                                    stiffness = 340f
+                                ),
+                                label = "lyric_scale"
+                            )
+
+                            Text(
+                                text = line.text,
+                                style = TextStyle(
+                                    color = if (isActive && glassConfig.isDark) Color.White else glassConfig.textPrimary,
+                                    fontSize = if (isActive) 19.5.sp else 16.5.sp,
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                    lineHeight = if (isActive) 27.sp else 23.sp,
+                                    letterSpacing = if (isActive) (-0.2).sp else 0.sp,
+                                    textAlign = TextAlign.Center,
+                                    shadow = if (isActive) activeGlowShadow else null
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        alpha = animatedAlpha
+                                        scaleX = animatedScale
+                                        scaleY = animatedScale
+                                        transformOrigin = TransformOrigin.Center
+                                    }
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        onSeek((line.timestampMs - userSyncOffsetMs).coerceAtLeast(0L))
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
                         }
+                    }
 
-                        val animatedAlpha by animateFloatAsState(
-                            targetValue = targetAlpha,
-                            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-                            label = "lyric_alpha"
-                        )
-
-                        val animatedScale by animateFloatAsState(
-                            targetValue = if (isActive) 1.05f else 0.96f,
-                            animationSpec = spring(
-                                dampingRatio = 0.80f,
-                                stiffness = 340f
-                            ),
-                            label = "lyric_scale"
-                        )
-
+                    // Subtle Sync Fine-Tune Pill (-0.5s / reset / +0.5s)
+                    val pillShape = RoundedCornerShape(50)
+                    val offsetSecLabel = when {
+                        userSyncOffsetMs == 0L -> "Sync"
+                        userSyncOffsetMs > 0L -> "+${String.format(java.util.Locale.US, "%.1f", userSyncOffsetMs / 1000f)}s"
+                        else -> "${String.format(java.util.Locale.US, "%.1f", userSyncOffsetMs / 1000f)}s"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 6.dp, bottom = 6.dp)
+                            .clip(pillShape)
+                            .background(brush = glassConfig.cardBrush)
+                            .border(0.8.dp, glassConfig.borderBrush, pillShape)
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
-                            text = line.text,
-                            style = TextStyle(
-                                color = if (isActive && glassConfig.isDark) Color.White else glassConfig.textPrimary,
-                                fontSize = if (isActive) 19.5.sp else 16.5.sp,
-                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                lineHeight = if (isActive) 27.sp else 23.sp,
-                                letterSpacing = if (isActive) (-0.2).sp else 0.sp,
-                                textAlign = TextAlign.Center,
-                                shadow = if (isActive) activeGlowShadow else null
+                            text = "-0.5s",
+                            style = GlassTypography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
                             ),
+                            color = glassConfig.textSecondary,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer {
-                                    alpha = animatedAlpha
-                                    scaleX = animatedScale
-                                    scaleY = animatedScale
-                                    transformOrigin = TransformOrigin.Center
+                                .clip(pillShape)
+                                .clickable {
+                                    userSyncOffsetMs = (userSyncOffsetMs - LYRICS_OFFSET_STEP_MS)
+                                        .coerceAtLeast(LYRICS_OFFSET_MIN_MS)
                                 }
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    onSeek(line.timestampMs)
+                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                        )
+                        Text(
+                            text = offsetSecLabel,
+                            style = GlassTypography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (userSyncOffsetMs != 0L) glassConfig.accentPrimary else glassConfig.textTertiary,
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .clickable { userSyncOffsetMs = 0L }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                        Text(
+                            text = "+0.5s",
+                            style = GlassTypography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = glassConfig.textSecondary,
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .clickable {
+                                    userSyncOffsetMs = (userSyncOffsetMs + LYRICS_OFFSET_STEP_MS)
+                                        .coerceAtMost(LYRICS_OFFSET_MAX_MS)
                                 }
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                .padding(horizontal = 7.dp, vertical = 4.dp)
                         )
                     }
                 }

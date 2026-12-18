@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.glassroom.music.domain.model.InsightsDateRange
 import com.glassroom.music.domain.model.ListeningInsightsSnapshot
 import com.glassroom.music.domain.model.Playlist
+import com.glassroom.music.domain.model.PlaylistWithTracks
 import com.glassroom.music.domain.model.Track
 import com.glassroom.music.domain.repository.ListeningInsightsRepository
 import com.glassroom.music.domain.repository.MusicRepository
@@ -23,6 +24,7 @@ data class HomeUiState(
     val trending: List<Track> = emptyList(),
     val userPlaylists: List<Playlist> = emptyList(),
     val importedPlaylists: List<Playlist> = emptyList(),
+    val heroPlaylists: List<PlaylistWithTracks> = emptyList(),
     val weeklyInsights: ListeningInsightsSnapshot = ListeningInsightsSnapshot()
 )
 
@@ -119,10 +121,19 @@ class HomeViewModel(
             playlistRepository.getAllPlaylists().collect { playlists ->
                 val user = playlists.filter { !it.isSpotifyImport }
                 val imported = playlists.filter { it.isSpotifyImport }
+                val heroCandidates = (user + imported)
+                    .filter { it.trackCount > 0 }
+                    .take(5)
+                val resolvedHero = heroCandidates.mapNotNull { pl ->
+                    playlistRepository.getPlaylistWithTracks(pl.id)
+                        .firstOrNull()
+                        ?.takeIf { it.tracks.isNotEmpty() }
+                }
                 _uiState.update {
                     it.copy(
                         userPlaylists = user,
-                        importedPlaylists = imported
+                        importedPlaylists = imported,
+                        heroPlaylists = resolvedHero
                     )
                 }
             }

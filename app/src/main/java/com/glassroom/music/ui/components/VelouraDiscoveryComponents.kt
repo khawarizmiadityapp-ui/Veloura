@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.glassroom.music.domain.model.Playlist
 import com.glassroom.music.domain.model.Track
 import com.glassroom.music.ui.theme.GlassTypography
 import com.glassroom.music.ui.theme.LocalGlassConfig
@@ -62,7 +63,8 @@ data class HeroBannerSlide(
     val artworkUrl: String,
     val accentStart: Color,
     val accentEnd: Color,
-    val tracks: List<Track>
+    val tracks: List<Track>,
+    val playlist: Playlist? = null
 )
 
 @Immutable
@@ -94,6 +96,7 @@ data class ExploreMoodItem(
 fun HeroMixBannerCarousel(
     slides: List<HeroBannerSlide>,
     onPlaySlide: (HeroBannerSlide) -> Unit,
+    onCardClick: (HeroBannerSlide) -> Unit = onPlaySlide,
     modifier: Modifier = Modifier
 ) {
     if (slides.isEmpty()) return
@@ -158,7 +161,7 @@ fun HeroMixBannerCarousel(
                     .clickable(
                         interactionSource = interactionSource,
                         indication = null,
-                        onClick = { onPlaySlide(slide) }
+                        onClick = { onCardClick(slide) }
                     )
             ) {
                 // Atmospheric artwork blend on the right half

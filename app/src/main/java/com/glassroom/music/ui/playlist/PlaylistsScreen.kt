@@ -36,13 +36,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.glassroom.music.domain.model.*
+import com.glassroom.music.domain.repository.ListeningInsightsRepository
 import com.glassroom.music.ui.components.*
 import com.glassroom.music.ui.home.SectionHeader
 import com.glassroom.music.ui.theme.*
@@ -51,9 +54,13 @@ import com.glassroom.music.ui.theme.*
 fun PlaylistsScreen(
     viewModel: PlaylistViewModel,
     onPlaylistClick: (Playlist) -> Unit,
+    insightsRepository: ListeningInsightsRepository? = null,
+    onSmartPlaylistClick: (SmartPlaylistType) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val smartPlaylists by (insightsRepository?.observeSmartPlaylists()
+        ?: kotlinx.coroutines.flow.flowOf(emptyList())).collectAsState(initial = emptyList())
     val glassConfig = LocalGlassConfig.current
 
     var newPlaylistName by remember { mutableStateOf("") }
@@ -94,7 +101,7 @@ fun PlaylistsScreen(
             )
         }
 
-        if (uiState.playlists.isEmpty()) {
+        if (uiState.playlists.isEmpty() && smartPlaylists.isEmpty()) {
             // Empty State
             Box(
                 modifier = Modifier
@@ -140,6 +147,94 @@ fun PlaylistsScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 150.dp)
             ) {
+                // Section: Smart Playlists (auto-updated from local SQLite habits)
+                if (smartPlaylists.isNotEmpty()) {
+                    item(key = "smart_playlists_section") {
+                        SectionHeader(
+                            title = "Smart Playlist",
+                            subtitle = "Diperbarui otomatis dari kebiasaan dengarmu"
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            itemsIndexed(
+                                items = smartPlaylists,
+                                key = { _, bundle -> "smart_card_${bundle.type.id}" }
+                            ) { index, bundle ->
+                                val (startColor, endColor, icon) = remember(bundle.type) {
+                                    smartPlaylistStyle(bundle.type)
+                                }
+                                StaggeredEntranceBox(
+                                    index = index,
+                                    triggerKey = "smart_playlists"
+                                ) {
+                                    GlassCard(
+                                        shape = RoundedCornerShape(20.dp),
+                                        elevation = 3.dp,
+                                        backgroundBrush = Brush.linearGradient(listOf(startColor, endColor)),
+                                        borderColor = Color.White.copy(alpha = 0.28f),
+                                        onClick = { onSmartPlaylistClick(bundle.type) },
+                                        modifier = Modifier
+                                            .width(156.dp)
+                                            .height(114.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(14.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.White.copy(alpha = 0.22f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = icon,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = "${bundle.tracks.size} lagu",
+                                                style = GlassTypography.labelSmall.copy(fontSize = 10.5.sp),
+                                                color = Color.White.copy(alpha = 0.85f),
+                                                modifier = Modifier.align(Alignment.TopEnd)
+                                            )
+                                            Column(
+                                                modifier = Modifier.align(Alignment.BottomStart)
+                                            ) {
+                                                Text(
+                                                    text = bundle.type.title,
+                                                    style = GlassTypography.titleMedium.copy(
+                                                        fontSize = 14.5.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    ),
+                                                    color = Color.White,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = bundle.type.subtitle,
+                                                    style = GlassTypography.labelSmall.copy(fontSize = 10.sp),
+                                                    color = Color.White.copy(alpha = 0.80f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(18.dp))
+                    }
+                }
+
                 // Section: Imported from Spotify
                 if (spotifyPlaylists.isNotEmpty()) {
                     item {

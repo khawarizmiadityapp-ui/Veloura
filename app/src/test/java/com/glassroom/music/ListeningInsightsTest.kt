@@ -27,6 +27,10 @@ class ListeningInsightsTest {
             return flowOf(ListeningInsightsAggregator.aggregate(events, range))
         }
 
+        override fun observeSmartPlaylists(): Flow<List<com.glassroom.music.domain.model.SmartPlaylistBundle>> {
+            return flowOf(emptyList())
+        }
+
         override suspend fun insertPlayEvent(event: PlayEvent): Long {
             val id = nextId++
             events.add(event.copy(id = id))

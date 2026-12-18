@@ -57,46 +57,80 @@ fun HomeScreen(
     val glassConfig = LocalGlassConfig.current
     var isPullRefreshing by remember { mutableStateOf(false) }
 
-    val heroSlides = remember(uiState.madeForYou, uiState.popularSongs, uiState.trending) {
-        buildList {
-            if (uiState.madeForYou.isNotEmpty()) {
-                add(
-                    HeroBannerSlide(
-                        id = "good_vibes",
-                        title = "Good Vibes\nOnly",
-                        subtitle = "Pilihan lagu terbaik untuk momenmu hari ini.",
-                        artworkUrl = uiState.madeForYou.first().thumbnail,
-                        accentStart = Color(0xFF4F46E5),
-                        accentEnd = Color(0xFF9333EA),
-                        tracks = uiState.madeForYou
-                    )
+    val heroSlides = remember(
+        uiState.heroPlaylists,
+        uiState.madeForYou,
+        uiState.popularSongs,
+        uiState.trending
+    ) {
+        val heroGradients = listOf(
+            Color(0xFF4F46E5) to Color(0xFF9333EA),
+            Color(0xFF0284C7) to Color(0xFF6366F1),
+            Color(0xFF0D9488) to Color(0xFF2563EB),
+            Color(0xFFDB2777) to Color(0xFF7C3AED),
+            Color(0xFFD97706) to Color(0xFFEA580C)
+        )
+        if (uiState.heroPlaylists.isNotEmpty()) {
+            uiState.heroPlaylists.mapIndexed { index, item ->
+                val (startColor, endColor) = heroGradients[index % heroGradients.size]
+                val coverUrl = item.playlist.artwork.ifBlank {
+                    item.tracks.firstOrNull { it.thumbnail.isNotBlank() }?.thumbnail.orEmpty()
+                }
+                val subtitleText = item.playlist.description.ifBlank {
+                    "${item.tracks.size} lagu • Dari Playlist Kamu"
+                }
+                HeroBannerSlide(
+                    id = "playlist_${item.playlist.id}",
+                    title = item.playlist.name,
+                    subtitle = subtitleText,
+                    artworkUrl = coverUrl,
+                    accentStart = startColor,
+                    accentEnd = endColor,
+                    tracks = item.tracks,
+                    playlist = item.playlist
                 )
             }
-            if (uiState.popularSongs.isNotEmpty()) {
-                add(
-                    HeroBannerSlide(
-                        id = "popular_mix",
-                        title = "Paling Hits\nDi Veloura",
-                        subtitle = "Lagu favorit yang paling sering diputar.",
-                        artworkUrl = uiState.popularSongs.first().thumbnail,
-                        accentStart = Color(0xFF0284C7),
-                        accentEnd = Color(0xFF6366F1),
-                        tracks = uiState.popularSongs
+        } else {
+            buildList {
+                if (uiState.madeForYou.isNotEmpty()) {
+                    add(
+                        HeroBannerSlide(
+                            id = "good_vibes",
+                            title = "Good Vibes\nOnly",
+                            subtitle = "Pilihan lagu terbaik untuk momenmu hari ini.",
+                            artworkUrl = uiState.madeForYou.first().thumbnail,
+                            accentStart = Color(0xFF4F46E5),
+                            accentEnd = Color(0xFF9333EA),
+                            tracks = uiState.madeForYou
+                        )
                     )
-                )
-            }
-            if (uiState.trending.isNotEmpty()) {
-                add(
-                    HeroBannerSlide(
-                        id = "trending_mix",
-                        title = "Trending\nSekarang",
-                        subtitle = "Segarkan suasana dengan rilisan populer.",
-                        artworkUrl = uiState.trending.first().thumbnail,
-                        accentStart = Color(0xFF0D9488),
-                        accentEnd = Color(0xFF2563EB),
-                        tracks = uiState.trending
+                }
+                if (uiState.popularSongs.isNotEmpty()) {
+                    add(
+                        HeroBannerSlide(
+                            id = "popular_mix",
+                            title = "Paling Hits\nDi Veloura",
+                            subtitle = "Lagu favorit yang paling sering diputar.",
+                            artworkUrl = uiState.popularSongs.first().thumbnail,
+                            accentStart = Color(0xFF0284C7),
+                            accentEnd = Color(0xFF6366F1),
+                            tracks = uiState.popularSongs
+                        )
                     )
-                )
+                }
+                if (uiState.trending.isNotEmpty()) {
+                    add(
+                        HeroBannerSlide(
+                            id = "trending_mix",
+                            title = "Trending\nSekarang",
+                            subtitle = "Segarkan suasana dengan rilisan populer.",
+                            artworkUrl = uiState.trending.first().thumbnail,
+                            accentStart = Color(0xFF0D9488),
+                            accentEnd = Color(0xFF2563EB),
+                            tracks = uiState.trending
+                        )
+                    )
+                }
             }
         }
     }
@@ -268,7 +302,7 @@ fun HomeScreen(
             }
         }
 
-        // Featured Hero Mix Banner Carousel (Good Vibes / Pilihan Hari Ini / Trending)
+        // Featured Hero Mix Banner Carousel (User Playlists -> fallback to recommendations)
         if (heroSlides.isNotEmpty()) {
             item(key = "hero_banner_carousel") {
                 HeroMixBannerCarousel(
@@ -277,6 +311,17 @@ fun HomeScreen(
                         val first = slide.tracks.firstOrNull()
                         if (first != null) {
                             onTrackClick(first, slide.tracks)
+                        }
+                    },
+                    onCardClick = { slide ->
+                        val pl = slide.playlist
+                        if (pl != null) {
+                            onPlaylistClick(pl)
+                        } else {
+                            val first = slide.tracks.firstOrNull()
+                            if (first != null) {
+                                onTrackClick(first, slide.tracks)
+                            }
                         }
                     }
                 )

@@ -6,6 +6,9 @@ import android.database.sqlite.SQLiteDatabase
 import com.glassroom.music.domain.model.PlayEvent
 import com.glassroom.music.domain.model.Playlist
 import com.glassroom.music.domain.model.PlaylistWithTracks
+import com.glassroom.music.domain.model.SavedLibraryTrackEntry
+import com.glassroom.music.domain.model.SmartPlaylistBundle
+import com.glassroom.music.domain.model.SmartPlaylistGenerator
 import com.glassroom.music.domain.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -559,6 +562,69 @@ class LocalDataSource(private val dbHelper: GlassroomDbHelper) {
             }
         }
         list
+    }
+
+    /**
+     * Reactive local Smart Playlists stream combining playlists, favorites, and play_events.
+     */
+    fun getSmartPlaylistsFlow(): Flow<List<SmartPlaylistBundle>> {
+        return combine(
+            dbHelper.playlistsVersion,
+            dbHelper.favoritesVersion,
+            dbHelper.insightsVersion
+        ) { _, _, _ ->
+            withContext(Dispatchers.IO) {
+                val db = dbHelper.readableDatabase
+                val favIds = readFavoriteTrackIds(db)
+                val savedEntries = readSavedLibraryTrackEntries(db)
+                val playEvents = getAllPlayEvents()
+                SmartPlaylistGenerator.generateAll(
+                    savedEntries = savedEntries,
+                    playEvents = playEvents,
+                    favoriteIds = favIds
+                )
+            }
+        }
+    }
+
+    private fun readSavedLibraryTrackEntries(db: SQLiteDatabase): List<SavedLibraryTrackEntry> {
+        val byId = LinkedHashMap<String, SavedLibraryTrackEntry>()
+
+        val favQuery = """
+            SELECT t.*, f.addedAt AS savedAt
+            FROM ${GlassroomDbHelper.TABLE_TRACKS} t
+            INNER JOIN ${GlassroomDbHelper.TABLE_FAVORITES} f ON t.id = f.trackId
+            ORDER BY f.addedAt DESC
+        """.trimIndent()
+        db.rawQuery(favQuery, null).use { c ->
+            val savedAtIdx = c.getColumnIndexOrThrow("savedAt")
+            while (c.moveToNext()) {
+                val track = mapCursorToTrack(c)
+                byId[track.id] = SavedLibraryTrackEntry(track = track, addedAt = c.getLong(savedAtIdx))
+            }
+        }
+
+        val plQuery = """
+            SELECT t.*, MAX(p.createdAt) AS savedAt
+            FROM ${GlassroomDbHelper.TABLE_TRACKS} t
+            INNER JOIN ${GlassroomDbHelper.TABLE_PLAYLIST_TRACKS} pt ON t.id = pt.trackId
+            INNER JOIN ${GlassroomDbHelper.TABLE_PLAYLISTS} p ON pt.playlistId = p.id
+            GROUP BY t.id
+            ORDER BY savedAt DESC
+        """.trimIndent()
+        db.rawQuery(plQuery, null).use { c ->
+            val savedAtIdx = c.getColumnIndexOrThrow("savedAt")
+            while (c.moveToNext()) {
+                val track = mapCursorToTrack(c)
+                val savedAt = c.getLong(savedAtIdx)
+                val existing = byId[track.id]
+                if (existing == null || savedAt > existing.addedAt) {
+                    byId[track.id] = SavedLibraryTrackEntry(track = track, addedAt = savedAt)
+                }
+            }
+        }
+
+        return byId.values.toList()
     }
 
     private fun mapCursorToTrack(c: Cursor): Track {

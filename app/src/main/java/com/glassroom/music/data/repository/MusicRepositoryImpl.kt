@@ -160,18 +160,32 @@ class MusicRepositoryImpl(
     )
 
     override suspend fun search(query: String, category: String): Result<List<Track>> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return@withContext Result.success(emptyList())
+
+        var backendError: Exception? = null
         try {
             val api = NetworkClient.getApiService()
-            val response = api.search(query, category)
+            val response = api.search(trimmed, category)
             if (response.isSuccessful && response.body() != null) {
                 val dtos = response.body()?.tracks ?: emptyList()
                 val tracks = dtos.map { mapDtoToTrack(it) }
-                Result.success(tracks)
+                if (tracks.isNotEmpty()) {
+                    return@withContext Result.success(tracks)
+                }
             } else {
-                Result.failure(Exception("Pencarian gagal: HTTP ${response.code()}"))
+                backendError = Exception("HTTP ${response.code()}")
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            backendError = e
+        }
+
+        // Resilient On-Device YouTube InnerTube Search fallback (keeps Search working even during VPS HTTP 530/downtime)
+        val onDeviceResults = searchYouTubeTracksOnDevice(trimmed, limit = 15)
+        if (onDeviceResults.isNotEmpty()) {
+            Result.success(onDeviceResults)
+        } else {
+            Result.failure(backendError ?: Exception("Pencarian tidak ditemukan"))
         }
     }
 
@@ -240,7 +254,22 @@ class MusicRepositoryImpl(
 
     private val visitorDataLock = Any()
 
+    // Prioritize ANDROID_VR first (exempt from YouTube PO-Token 403 enforcement),
+    // followed by VISIONOS and ANDROID as verified fallbacks.
     private val youtubeClientProfiles = listOf(
+        InnerTubeClientProfile(
+            clientName = "ANDROID_VR",
+            clientVersion = "1.65.10",
+            clientNameId = "28",
+            userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+            extraClientFields = mapOf(
+                "deviceMake" to "Oculus",
+                "deviceModel" to "Quest 3",
+                "osName" to "Android",
+                "osVersion" to "12L",
+                "androidSdkVersion" to 32
+            )
+        ),
         InnerTubeClientProfile(
             clientName = "VISIONOS",
             clientVersion = "1.02",
@@ -256,19 +285,6 @@ class MusicRepositoryImpl(
                 "androidSdkVersion" to 30,
                 "osName" to "Android",
                 "osVersion" to "11"
-            )
-        ),
-        InnerTubeClientProfile(
-            clientName = "ANDROID_VR",
-            clientVersion = "1.65.10",
-            clientNameId = "28",
-            userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-            extraClientFields = mapOf(
-                "deviceMake" to "Oculus",
-                "deviceModel" to "Quest 3",
-                "osName" to "Android",
-                "osVersion" to "12L",
-                "androidSdkVersion" to 32
             )
         )
     )
@@ -473,14 +489,155 @@ class MusicRepositoryImpl(
                 }
 
                 if (!selectedUrl.isNullOrBlank()) {
-                    NetworkClient.registerStreamUserAgent(selectedUrl, profile.userAgent)
-                    return selectedUrl
+                    // Fast 1-byte Range probe to reject PO-Token / HTTP 403 URLs before passing to ExoPlayer
+                    if (isStreamUrlPlayableProbe(selectedUrl, profile.userAgent)) {
+                        NetworkClient.registerStreamUserAgent(selectedUrl, profile.userAgent)
+                        return selectedUrl
+                    }
                 }
             } catch (_: Exception) {
             }
         }
 
+        // Invalidate cached visitorData if all profiles returned 403/unplayable so next attempt gets a fresh token
+        cachedVisitorData = null
+        cachedVisitorDataExpiryMs = 0L
         return null
+    }
+
+    private fun isStreamUrlPlayableProbe(url: String, userAgent: String): Boolean {
+        return try {
+            val probeReq = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .header("Range", "bytes=0-1")
+                .get()
+                .build()
+            onDeviceHttpClient.newCall(probeReq).execute().use { resp ->
+                resp.code == 200 || resp.code == 206
+            }
+        } catch (_: Exception) {
+            // If probe times out on flaky network, allow ExoPlayer to attempt playback rather than hard-failing
+            true
+        }
+    }
+
+    private fun parseDurationTextSeconds(raw: String?): Int {
+        if (raw.isNullOrBlank()) return 0
+        val parts = raw.trim().split(":").mapNotNull { it.toIntOrNull() }
+        return when (parts.size) {
+            3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+            2 -> parts[0] * 60 + parts[1]
+            1 -> parts[0]
+            else -> 0
+        }
+    }
+
+    private fun extractTracksFromInnerTubeSearchJson(jsonStr: String, limit: Int): List<Track> {
+        val results = mutableListOf<Track>()
+        val seenIds = mutableSetOf<String>()
+        try {
+            val root = Gson().fromJson(jsonStr, JsonObject::class.java) ?: return emptyList()
+            val sections = root
+                .getAsJsonObject("contents")
+                ?.getAsJsonObject("twoColumnSearchResultsRenderer")
+                ?.getAsJsonObject("primaryContents")
+                ?.getAsJsonObject("sectionListRenderer")
+                ?.getAsJsonArray("contents")
+                ?: return emptyList()
+
+            for (sectionEl in sections) {
+                val items = sectionEl.asJsonObject
+                    ?.getAsJsonObject("itemSectionRenderer")
+                    ?.getAsJsonArray("contents") ?: continue
+                for (itemEl in items) {
+                    val vr = itemEl.asJsonObject?.getAsJsonObject("videoRenderer") ?: continue
+                    val vid = getSafeString(vr, "videoId") ?: continue
+                    if (vid.length != 11 || !seenIds.add(vid)) continue
+
+                    val title = vr.getAsJsonObject("title")
+                        ?.getAsJsonArray("runs")
+                        ?.firstOrNull()?.asJsonObject
+                        ?.let { getSafeString(it, "text") }
+                        ?.trim()
+                        .orEmpty()
+                    if (title.isBlank()) continue
+
+                    val artist = vr.getAsJsonObject("ownerText")
+                        ?.getAsJsonArray("runs")
+                        ?.firstOrNull()?.asJsonObject
+                        ?.let { getSafeString(it, "text") }
+                        ?.trim()
+                        .orEmpty()
+                        .ifBlank { "YouTube Audio" }
+
+                    val durStr = vr.getAsJsonObject("lengthText")?.let { getSafeString(it, "simpleText") }
+                    val durSec = parseDurationTextSeconds(durStr)
+
+                    val thumbArr = vr.getAsJsonObject("thumbnail")?.getAsJsonArray("thumbnails")
+                    val thumb = thumbArr?.lastOrNull()?.asJsonObject?.let { getSafeString(it, "url") }
+                        ?.takeIf { it.startsWith("http") }
+                        ?: "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
+
+                    results.add(
+                        Track(
+                            id = vid,
+                            title = title,
+                            artist = artist,
+                            album = "YouTube Audio",
+                            thumbnail = thumb,
+                            duration = durSec,
+                            streamUrl = "/api/stream/$vid",
+                            source = "youtube"
+                        )
+                    )
+                    if (results.size >= limit) return results
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return results
+    }
+
+    private fun searchYouTubeTracksOnDevice(query: String, limit: Int = 15): List<Track> {
+        val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+        val searchUrl = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false"
+        val visitorData = getYouTubeVisitorData()
+
+        try {
+            val webClient = mutableMapOf<String, Any>(
+                "clientName" to "WEB",
+                "clientVersion" to "2.20260401.00.00",
+                "hl" to "en",
+                "gl" to "US"
+            )
+            if (!visitorData.isNullOrBlank()) {
+                webClient["visitorData"] = visitorData
+            }
+            val payload = mapOf(
+                "context" to mapOf("client" to webClient),
+                "query" to query
+            )
+            val reqBuilder = Request.Builder()
+                .url(searchUrl)
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36")
+                .header("Content-Type", "application/json")
+                .header("Origin", "https://www.youtube.com")
+                .header("X-YouTube-Client-Name", "1")
+                .header("X-YouTube-Client-Version", "2.20260401.00.00")
+                .post(Gson().toJson(payload).toRequestBody(jsonMediaType))
+            if (!visitorData.isNullOrBlank()) {
+                reqBuilder.header("X-Goog-Visitor-Id", visitorData)
+            }
+            onDeviceHttpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (resp.isSuccessful && body.isNotBlank()) {
+                    return extractTracksFromInnerTubeSearchJson(body, limit)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return emptyList()
     }
 
     private fun extractFirstVideoIdFromSearchJson(responseText: String, excludedId: String?): String? {
